@@ -1353,7 +1353,7 @@
       <label class="lc-row lc-col">Claude API key<input type="password" id="apiKeyInput" placeholder="sk-ant-…" autocomplete="off" onchange="saveApiKey(this.value)"><span class="fld-note">Optional. Turns on reading screenshots and PDFs, Ask, and packing ideas. Stored only on this phone and sent only to Anthropic.</span></label>
     </div>
     <div class="credit"><svg class="credit-dog" aria-hidden="true"><use href="#audra"/></svg><span>Drawn by AS. Starring AS.</span></div>
-    <div class="build">Build 2026.11.17</div>
+    <div class="build">Build 2026.12.01 · v11</div>
   </div>
 </div>
 
@@ -1975,6 +1975,10 @@ let fitT; function refit(ms){ clearTimeout(fitT); fitT=setTimeout(()=>{ fixBarDr
 ['resize','orientationchange','pageshow'].forEach(e=>addEventListener(e,()=>refit(60)));
 if(window.visualViewport)visualViewport.addEventListener('resize',()=>refit(120));
 document.addEventListener('focusout',()=>refit(350));          // keyboard closing
+// the import box, warnings and header can grow or shrink above the cards: refit when they do
+if(window.ResizeObserver){ const ro=new ResizeObserver(()=>refit(30));
+  const watch=()=>['header.trip-top','#view-itinerary .magic','#daysBar','#todayCard','#warnCard'].forEach(q=>{ const e=document.querySelector(q); if(e)ro.observe(e); });
+  if(document.readyState==='loading')addEventListener('DOMContentLoaded',watch); else watch(); }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')refit(100); });
 // iOS Home Screen apps can lose the status bar's height off the bottom of the screen; if that
 // happens anyway, drop the bar back down to the real bottom
@@ -2092,7 +2096,7 @@ function renderDaysCards(c,span){
   const slot=document.querySelector('#daysBar .dv-slot'); (slot||c).appendChild(strip); c.appendChild(track);
   requestAnimationFrame(()=>{ fitCards(); track.scrollLeft=slideLeft(track,daysIdx); markDay(); });
   refit(400);   // again once fonts, weather and the keyboard have settled
-  track.addEventListener('scroll',()=>{ clearTimeout(track._t); track._t=setTimeout(()=>{ daysIdx=nearestSlide(track); markDay(); },70); },{passive:true});
+  track.addEventListener('scroll',()=>{ clearTimeout(track._t); track._t=setTimeout(()=>{ daysIdx=nearestSlide(track); markDay(); fitCards(); },70); },{passive:true});
 }
 const slideLeft=(track,i)=>{ const el=track.children[i]; return el?el.offsetLeft-(track.clientWidth-el.offsetWidth)/2:0; };
 function nearestSlide(track){ const mid=track.scrollLeft+track.clientWidth/2; let best=0,bd=Infinity;
@@ -2130,7 +2134,7 @@ function overviewCard(span,keys,timeline){
   }
   const m0=MONTHS[sd.getMonth()]+(sd.getFullYear()!==ed.getFullYear()?' '+sd.getFullYear():''), m1=MONTHS[ed.getMonth()]+' '+ed.getFullYear();
   const cal='<div class="ov-month"><div class="ov-mname">'+(m0===MONTHS[ed.getMonth()]?m1:m0+' – '+m1)+'</div><div class="ov-grid">'+cells+'</div></div>';
-  const stops=getStops().map(x=>x.name).filter(Boolean);
+  const stops=getStops().filter(x=>x.known).map(x=>x.name).filter(Boolean);
   const ws=typeof tripWarnings==='function'?tripWarnings():[];
   const nx=document.getElementById('tripNext'), nextTxt=nx?nx.textContent.replace(/^Next\s*/,'').trim():'';
   card.innerHTML='<div class="ov-top"><span class="ov-k">Overview</span><span class="ov-when">'+when+'</span></div>'+
@@ -2154,10 +2158,19 @@ function overviewCard(span,keys,timeline){
     card.appendChild(b); }
   return card;
 }
+// where you are, day by day: recognised cities from plans, plus where flights, trains and buses arrive
+function dayPlaces(){
+  const out=[];
+  getStops().forEach(st=>{ const k=dayKeyOf(st.date); if(st.known&&k!=null)out.push({k,name:st.name}); });
+  (D.bookings||[]).forEach(b=>{ if(!/^(flight|train|bus|ferry)$/.test(b.cat||''))return;
+    const dest=b.toCity||((b.title||'').split(/→|->/)[1]||'').trim(); const c=dest&&extractCity(dest); if(!c||!c.known)return;
+    const k=dayKeyOf(b.arrDate||bookingDate(b)); if(k!=null)out.push({k,name:c.name}); });
+  return out.sort((a,b)=>a.k-b.k);
+}
 function dayCard(key,i,total,timeline){
   const d=new Date(key), t0=todayKey(), g=timeline[key], L=lodgingForDayKey(key), prevL=lodgingForDayKey(key-864e5);
   const plans=(D.days||[]).filter(x=>(x.title||x.plan||x.id===dayEditing)&&dayKeyOf(x.date)===key);
-  let place=''; getStops().forEach(st=>{ const k=dayKeyOf(st.date); if(k!=null&&k<=key) place=st.name; });
+  let place='', at=-Infinity; dayPlaces().forEach(st=>{ if(st.k<=key&&st.k>=at){ at=st.k; place=st.name; } });
   if(plans.some(x=>(x.title||'').trim().toLowerCase()===place.toLowerCase())) place='';
   const card=document.createElement('section'); card.className='dcard'+(key===t0?' is-today':'');
   card.setAttribute('aria-label','Day '+(i+1)+' of '+total+', '+DOW[d.getDay()]+' '+shortDay(key));
