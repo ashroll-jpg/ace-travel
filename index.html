@@ -1954,25 +1954,37 @@ function renderDaysBar(span){
     '<button aria-pressed="'+(!cards)+'" aria-label="List" title="List" onclick="setDaysView(\'list\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></button></div>';
 }
 // size the cards to the room left above the bottom bar, so the page itself never scrolls
+// the full, steady screen height: ignores the keyboard and iOS's short-screen moments
+function screenH(){
+  const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  const portrait=innerHeight>innerWidth||screen.height>screen.width&&Math.abs(innerWidth-screen.width)<2;
+  return Math.max(innerHeight,document.documentElement.clientHeight,standalone&&portrait?screen.height:0);
+}
 function fitCards(){
   const track=document.querySelector('.day-track'); if(!track||!track.offsetParent)return;
-  const nav=document.querySelector('nav.app-bar'), nr=nav?nav.getBoundingClientRect():null;
+  const nav=document.querySelector('nav.app-bar');
+  const navOff=nav?parseFloat(getComputedStyle(nav).bottom)||16:16, navH=nav&&nav.offsetHeight||70;
   const top=track.getBoundingClientRect().top+window.scrollY;
   // the card runs down to the bar's bottom edge and tucks under it; its content stops above the bar
-  const bottom=nr&&nr.height?nr.bottom:window.innerHeight-16, under=nr&&nr.height?nr.height+12:0;
+  const bottom=screenH()-navOff;
   track.style.setProperty('--dc-h',Math.max(240,Math.floor(bottom-top-12))+'px');
-  track.style.setProperty('--dc-under',under+'px');
+  track.style.setProperty('--dc-under',(navH+12)+'px');
   const ov=track.querySelector('.dcard.ov'); if(ov){ ov.classList.remove('tight','tighter','snug'); const over=()=>ov.scrollHeight>ov.clientHeight+1; if(over())ov.classList.add('snug'); if(over())ov.classList.add('tight'); if(over())ov.classList.add('tighter'); }
 }
+let fitT; function refit(ms){ clearTimeout(fitT); fitT=setTimeout(()=>{ fixBarDrop(); fitCards(); },ms||0); }
+['resize','orientationchange','pageshow'].forEach(e=>addEventListener(e,()=>refit(60)));
+if(window.visualViewport)visualViewport.addEventListener('resize',()=>refit(120));
+document.addEventListener('focusout',()=>refit(350));          // keyboard closing
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')refit(100); });
 // iOS Home Screen apps can lose the status bar's height off the bottom of the screen; if that
 // happens anyway, drop the bar back down to the real bottom
 function fixBarDrop(){
   const nav=document.querySelector('nav.app-bar'); if(!nav)return;
   const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-  const portrait=innerHeight>innerWidth, gap=standalone&&portrait?screen.height-innerHeight:0;
+  const portrait=innerHeight>innerWidth, gap=standalone&&portrait?screen.height-Math.max(innerHeight,document.documentElement.clientHeight):0;
   nav.style.marginBottom=gap>20&&gap<80?(-gap)+'px':'';
 }
-addEventListener('resize',fixBarDrop); fixBarDrop();
+fixBarDrop();
 addEventListener('resize',()=>fitCards());
 function renderDays(){
   const c=document.getElementById('days'); if(!c)return; c.innerHTML='';
@@ -2079,6 +2091,7 @@ function renderDaysCards(c,span){
   keys.forEach((k,i)=>track.appendChild(dayCard(k,i,keys.length,timeline)));
   const slot=document.querySelector('#daysBar .dv-slot'); (slot||c).appendChild(strip); c.appendChild(track);
   requestAnimationFrame(()=>{ fitCards(); track.scrollLeft=slideLeft(track,daysIdx); markDay(); });
+  refit(400);   // again once fonts, weather and the keyboard have settled
   track.addEventListener('scroll',()=>{ clearTimeout(track._t); track._t=setTimeout(()=>{ daysIdx=nearestSlide(track); markDay(); },70); },{passive:true});
 }
 const slideLeft=(track,i)=>{ const el=track.children[i]; return el?el.offsetLeft-(track.clientWidth-el.offsetWidth)/2:0; };
