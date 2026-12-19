@@ -173,6 +173,8 @@ pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);bord
 .pop .ps{font-size:13px;font-weight:600;color:var(--muted)}
 .pop .pill{display:grid;place-items:center;text-decoration:none;height:38px;width:100%}
 .pop a.pill.gold{color:var(--olive)}
+.map-upgrade{position:absolute;right:16px;top:calc(76px + var(--safe-t));z-index:500;height:38px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.gm-style .pop{padding:4px 2px;min-width:200px}
 .leaflet-popup-content-wrapper{border-radius:16px;background:var(--bg)}
 .leaflet-popup-tip{background:var(--bg)}
 @media (prefers-reduced-motion:reduce){.sheet,.sheet-bg{transition:none}}
@@ -189,6 +191,6 @@ pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);bord
   <button id="navYou" onclick="openYou()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>You</button>
 </nav>
 <input type="file" id="fileIn" accept="application/pdf,image/*" multiple hidden>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
