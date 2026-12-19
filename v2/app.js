@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.2';
+const BUILD='Build 2026.12.19 · v2.3';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -122,7 +122,7 @@ function untilText(ms){
 
 /* ---------------- storage ---------------- */
 const STORE_KEY='ace2_store', BASE_KEY='ace2_base', ME_KEY='ace-me';
-function fresh(name){ return {id:uid(),anchor:Date.now(),anchorV:2,name:name||'',dates:'',cur:'€',cover:'',days:[],lodging:[],bookings:[],wishlist:[],packing:[],phrases:[],numbers:[],addresses:[],budget:[],docs:[]}; }
+function fresh(name){ return {id:uid(),created:Date.now(),anchor:Date.now(),anchorV:2,name:name||'',dates:'',cur:'€',cover:'',days:[],lodging:[],bookings:[],wishlist:[],packing:[],phrases:[],numbers:[],addresses:[],budget:[],docs:[]}; }
 let STORE=ls.get(STORE_KEY,null);
 if(!STORE||!Array.isArray(STORE.trips)){
   // first open on this phone: start from the classic app's trips if it has any here
@@ -253,7 +253,7 @@ function openTrip(id){
   D=STORE.trips.find(t=>t.id===id)||null; if(!D)return;
   if(stampAnchor(D))save();
   const st=statusOf(D); VIEW=st.kind==='during'?'next':'plan';
-  ls.set('ace2_open',id); render(); window.scrollTo(0,0);
+  ls.set('ace2_open',id); render(); window.scrollTo(0,0); refreshInbox();
 }
 function goHome(){ D=null; ls.set('ace2_open',null); closeSheet(); render(); window.scrollTo(0,0); }
 
@@ -823,16 +823,48 @@ async function suggestIdeas(){
 
 /* ---------------- Gmail inbox (Apps Script in your Gmail) ---------------- */
 const inboxUrl=()=>ls.get('ace2_inbox_url','');
-let inboxCache=null, inboxErr='', inboxBusy=false;
+let inboxCache=null, inboxErr='', inboxBusy=false;   // inboxCache: {tid, q, list} for the open trip
 const inboxDone=()=>ls.get('ace2_inbox_done',{});
-function markInbox(id,how){ const d=inboxDone(); d[id]=how; ls.set('ace2_inbox_done',d); if(inboxCache)render(); }
-const inboxNew=()=>(inboxCache||[]).filter(m=>!inboxDone()[m.id]);
+function markInbox(id,how){ const d=inboxDone(); d[id]=how; ls.set('ace2_inbox_done',d); if(!sheetEl)render(); }
+// emails already added to this trip don't need reviewing again
+function importedIds(T){ const out=new Set(); ['bookings','lodging'].forEach(k=>(T[k]||[]).forEach(x=>{ if(x&&x.email&&x.email.id)out.add(x.email.id); })); return out; }
+const inboxNew=()=>{ if(!D||!inboxCache||inboxCache.tid!==D.id)return []; const done=inboxDone(), had=importedIds(D); return inboxCache.list.filter(m=>!done[m.id]&&!had.has(m.id)); };
+
+/* What counts as this trip's email: forwards from the people it's shared with, travel companies,
+   the Travel label, and booking emails that mention a place on the trip. Searched since the trip began. */
+const TRAVEL_SENDERS=['delta.com','united.com','aa.com','jetblue.com','southwest.com','alaskaair.com','britishairways.com','ba.com','virginatlantic.com','aerlingus.com','icelandair.com','klm.com','airfrance.com','airfrance.fr','lufthansa.com','swiss.com','flysas.com','sas.se','sas.dk','norwegian.com','easyjet.com','ryanair.com','vueling.com','iberia.com','tap.pt','finnair.com','expedia.com','booking.com','hotels.com','airbnb.com','vrbo.com','priceline.com','kayak.com','hopper.com','tripadvisor.com','marriott.com','hilton.com','ihg.com','hyatt.com','accor.com','accorhotels.com','bestwestern.com','choicehotels.com','wyndhamhotels.com','montcalm.co.uk','eurostar.com','trainline.com','thetrainline.com','nationalrail.co.uk','lner.co.uk','gwr.com','sncf-connect.com','sncf.com','dsb.dk','raileurope.com','omio.com','flixbus.com','opentable.com','resy.com','thefork.com','sevenrooms.com','tock.com','ticketmaster.com','ticketmaster.co.uk','ticketmaster.dk','ticketmaster.fr','seetickets.com','todaytix.com','atgtickets.com','eventbrite.com','axs.com','tottenhamhotspur.com','getyourguide.com','viator.com','klook.com','tiqets.com','hertz.com','avis.com','enterprise.com','sixt.com','europcar.com','travel.capitalone.com','chasetravel.com','amextravel.com'];
+const BOOKING_WORDS='{confirmation confirmed booking booked reservation itinerary ticket tickets e-ticket "your stay" "your trip" "boarding pass" "check-in"}';
+function autoPlaces(T){
+  const out=[], add=x=>{ x=(x||'').replace(/[^A-Za-zÀ-ÿ' -]/g,' ').replace(/\s+/g,' ').trim(); if(x.length>=3&&!out.some(o=>o.toLowerCase()===x.toLowerCase()))out.push(x); };
+  const flights=(T.bookings||[]).filter(b=>b.cat==='flight').map(b=>({b,k:keyOf(bookingDate(b),T)})).sort((a,b)=>(a.k||0)-(b.k||0));
+  const home=flights.length?cityOf(flights[0].b.fromCity).split(/[-(]/)[0].trim().toLowerCase():'';
+  flights.forEach(({b})=>add((b.destCity||cityOf(b.toCity)).split(/[-(]/)[0]));
+  (T.lodging||[]).forEach(L=>{ const parts=(L.address||'').split(','); for(let i=1;i<parts.length;i++){ const w=parts[i].split(/\s+/).filter(t=>t&&!/\d/.test(t)&&!/^[A-Z]{1,3}$/.test(t)).join(' '); if(w){ add(w); break; } } });
+  (T.bookings||[]).forEach(b=>{ const m=(b.title||'').match(/\bto ([A-Z][A-Za-zÀ-ÿ]+(?: [A-Z][A-Za-zÀ-ÿ]+)?)/); if(m)add(m[1]); });
+  return out.filter(x=>x.toLowerCase()!==home).slice(0,8);
+}
+const tripPlaces=T=>Array.isArray(T.gmailPlaces)?T.gmailPlaces:autoPlaces(T);
+function tripSince(T){
+  if(T.gmailSince)return T.gmailSince;
+  if(T.created)return keyIso(normDay(T.created));
+  const sp=span(T); return keyIso(normDay((sp?sp.start:Date.now())-182*DAY));   // made before the app kept a date: about six months before the trip
+}
+function tripPartners(T){ const R=fbRemote[T.id]; return R?R.memberEmails.filter(e=>e&&e!==myEmail()):[]; }
+function gmailQuery(T){
+  const or=[];
+  const partners=tripPartners(T); if(partners.length)or.push('from:('+partners.join(' OR ')+')');
+  or.push('from:('+TRAVEL_SENDERS.join(' OR ')+')');
+  or.push('label:travel');
+  const places=tripPlaces(T); if(places.length)or.push('(('+places.map(p=>/\s/.test(p)?'"'+p+'"':p).join(' OR ')+') '+BOOKING_WORDS+')');
+  return 'after:'+tripSince(T).replace(/-/g,'/')+' -in:chats -in:sent -category:promotions -category:social {'+or.join(' ')+'}';
+}
 async function refreshInbox(force){
-  const url=inboxUrl(); if(!url||inboxBusy)return;
-  if(!force&&inboxCache&&Date.now()-(refreshInbox.at||0)<5*60000)return;
+  const url=inboxUrl(); if(!url||inboxBusy||!D)return;
+  const T=D, q=gmailQuery(T);
+  if(!force&&inboxCache&&inboxCache.tid===T.id&&inboxCache.q===q&&Date.now()-inboxCache.at<5*60000)return;
   inboxBusy=true;
-  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'action=list',{cache:'no-store'}); const j=await r.json();
-    if(j.error)throw new Error(j.error); inboxCache=j.messages||[]; inboxErr=''; refreshInbox.at=Date.now(); }
+  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'action=list&q='+encodeURIComponent(q),{cache:'no-store'}); const j=await r.json();
+    if(j.error)throw new Error(j.error); inboxCache={tid:T.id,q,list:j.messages||[],at:Date.now()}; inboxErr=''; }
   catch(e){ inboxErr=e.message||String(e); }
   finally{ inboxBusy=false; if(!sheetEl)render(); }
 }
@@ -847,16 +879,17 @@ function openInbox(){
     let h='<div class="sh"><h2>From Gmail</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
     if(inboxBusy&&!inboxCache)h+='<div class="note"><span class="spin"></span>Checking Gmail…</div>';
     else if(inboxErr)h+='<div class="note err">Couldn’t check Gmail: '+esc(inboxErr)+'</div>';
-    else if(!list.length)h+='<div class="empty">Nothing new. Booking confirmations, and anything forwarded to you, show up here.</div>';
+    else if(!list.length)h+='<div class="empty">Nothing new for this trip.</div>';
     list.forEach(m=>{ const d=new Date(m.date); h+='<div class="row" style="align-items:flex-start"><div class="rmid"><div class="rt" style="white-space:normal">'+esc(m.subject||'(no subject)')+'</div><div class="rs">'+esc((m.from||'').replace(/<.*>/,'').trim())+' · '+esc(isNaN(d)?'':shortDay(normDay(d.getTime())))+(m.files?' · '+m.files+' PDF':'')+'</div></div><div style="display:flex;flex-direction:column;gap:6px"><button class="pill dark" data-add="'+esc(m.id)+'">Add</button><button class="pill" data-skip="'+esc(m.id)+'">Skip</button></div></div>'; });
-    h+='<button class="btn ghost" id="ibR">Check again</button>';
+    h+='<button class="btn ghost" id="ibR">Check again</button><button class="pill" id="ibS" style="align-self:center">What it looks for</button>';
     s.innerHTML='<div class="grab"></div>'+h;
+    s.querySelector('#ibS').onclick=openInboxSetup;
     s.querySelector('#ibR').onclick=async()=>{ s.querySelector('#ibR').innerHTML='<span class="spin"></span>Checking…'; await refreshInbox(true); draw(s); };
     s.querySelectorAll('[data-skip]').forEach(b=>b.onclick=()=>{ markInbox(b.dataset.skip,'skip'); draw(s); });
     s.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>readInboxMessage(list.find(m=>m.id===b.dataset.add)));
   };
   const s=openSheet(''); draw(s);
-  if(!inboxCache){ refreshInbox(true).then(()=>{ if(sheetEl&&sheetEl.contains(s))draw(s); }); }
+  if(!inboxCache||inboxCache.tid!==D.id){ refreshInbox(true).then(()=>{ if(sheetEl&&sheetEl.contains(s))draw(s); }); }
 }
 async function readInboxMessage(m){
   if(!m||!needKey())return;
@@ -880,15 +913,27 @@ function openInboxSetup(){
     '<li>Copy the <b>Web app URL</b>, add <b>?k=</b> and your secret to the end, and paste it below.</li></ol>'+
     '<button class="btn ghost" id="gsC">Copy the script</button>'+
     '<label class="f">Web app link<input type="url" id="gsU" value="'+esc(inboxUrl())+'" placeholder="https://script.google.com/macros/s/…/exec?k=…" autocapitalize="off"></label>'+
+    (D?'<div class="label">What it looks for in '+esc(D.name||'this trip')+'</div>'+
+      '<div class="note">Emails from '+(tripPartners(D).length?'<b>'+esc(tripPartners(D).join(', '))+'</b> (forwards), ':'')+'<b>airlines, hotels, trains, restaurants and ticket sites</b>, anything you label <b>Travel</b> in Gmail, and booking emails that mention a place below.</div>'+
+      '<label class="f">Places on this trip<input type="text" id="gsP" value="'+esc(tripPlaces(D).join(', '))+'" placeholder="London, Copenhagen, Paris"></label>'+
+      '<label class="f">Look back to<input type="date" id="gsD" value="'+esc(tripSince(D))+'"></label>':'')+
     '<button class="btn" id="gsS">Save and check</button><div id="gsM" class="note"></div>';
   openSheet(h,s=>{
     s.querySelector('#gsC').onclick=async()=>{ try{ const t=await (await fetch('gmail-inbox.gs',{cache:'no-store'})).text(); await navigator.clipboard.writeText(t); toast('Script copied'); }catch(e){ window.open('gmail-inbox.gs','_blank'); } };
     s.querySelector('#gsS').onclick=async()=>{
       const u=s.querySelector('#gsU').value.trim(), m=s.querySelector('#gsM');
       if(u&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){ m.innerHTML='<span class="err">That should start with https://script.google.com/</span>'; return; }
+      if(u&&!/[?&]k=./.test(u)){ m.innerHTML='<span class="err">The link needs <b>?k=</b> and your secret on the end.</span>'; return; }
       ls.set('ace2_inbox_url',u); inboxCache=null; if(!u){ m.textContent='Removed.'; return; }
+      if(D&&s.querySelector('#gsP')){
+        const pl=s.querySelector('#gsP').value.split(',').map(x=>x.trim()).filter(Boolean), auto=autoPlaces(D);
+        if(SJ(pl)!==SJ(tripPlaces(D)))D.gmailPlaces=SJ(pl)===SJ(auto)?undefined:pl;
+        const since=s.querySelector('#gsD').value; if(since&&since!==tripSince(D))D.gmailSince=since;
+        persist();
+      }
+      if(!D){ m.textContent='Saved. Open a trip to see its emails.'; return; }
       m.innerHTML='<span class="spin"></span>Checking…'; await refreshInbox(true);
-      m.innerHTML=inboxErr?'<span class="err">'+esc(inboxErr)+'</span>':'Connected. '+(inboxCache||[]).length+' booking-like emails found.';
+      m.innerHTML=inboxErr?'<span class="err">'+esc(inboxErr)+'</span>':'Connected. '+inboxNew().length+' email'+(inboxNew().length===1?'':'s')+' to review for this trip.';
     };
   });
 }
