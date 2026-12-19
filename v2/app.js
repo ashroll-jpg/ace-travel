@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.9';
+const BUILD='Build 2026.12.19 · v2.10';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -1076,6 +1076,7 @@ async function openMap(city){
 const mapsKey=()=>mapsKeyAny();
 function mapsMapId(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_mapid')||''; }catch(e){} return k||(D&&D.mapsMapId)||((STORE.trips.find(t=>t.mapsMapId)||{}).mapsMapId)||''; }
 function mapsKeyAny(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_key')||''; }catch(e){} return k||(D&&D.mapsKey)||((STORE.trips.find(t=>t.mapsKey)||{}).mapsKey)||''; }
+const ACE_MAP_STYLE=[{"elementType":"geometry","stylers":[{"color":"#f6f1e4"}]},{"elementType":"labels.text.fill","stylers":[{"color":"#646b4e"}]},{"elementType":"labels.text.stroke","stylers":[{"color":"#fdf9f0"},{"weight":3}]},{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#d9cfb6"}]},{"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#2f3a22"}]},{"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#efe8d6"}]},{"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#f1ebdb"}]},{"featureType":"poi","elementType":"geometry","stylers":[{"color":"#ece4cf"}]},{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-60},{"lightness":20}]},{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"poi.business","stylers":[{"visibility":"off"}]},{"featureType":"poi.medical","stylers":[{"visibility":"off"}]},{"featureType":"poi.school","stylers":[{"visibility":"off"}]},{"featureType":"poi.place_of_worship","elementType":"labels","stylers":[{"visibility":"off"}]},{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#dde5c6"}]},{"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#5f7146"}]},{"featureType":"road","elementType":"geometry","stylers":[{"color":"#fffdf7"}]},{"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#e8e0cc"}]},{"featureType":"road","elementType":"labels.icon","stylers":[{"visibility":"off"}]},{"featureType":"road.arterial","elementType":"labels.text.fill","stylers":[{"color":"#7d8266"}]},{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#f3e6c4"}]},{"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#e3cf96"}]},{"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#6b4a08"}]},{"featureType":"road.local","elementType":"labels.text.fill","stylers":[{"color":"#9a9d84"}]},{"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#d9cfb6"}]},{"featureType":"transit.station","elementType":"labels.icon","stylers":[{"saturation":-40}]},{"featureType":"transit.station","elementType":"labels.text.fill","stylers":[{"color":"#3e6e8c"}]},{"featureType":"water","elementType":"geometry","stylers":[{"color":"#c4d9df"}]},{"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#5e7f8a"}]}];
 let gmapsLoading=null, gmapsFailed='';
 window.gm_authFailure=()=>{ gmapsFailed='Google rejected the Maps key. Check it’s allowed for this site and that Maps JavaScript API and Places API (New) are turned on.'; const e=$('#mapStatus'); if(e){ e.hidden=false; e.textContent=gmapsFailed; } };
 function loadGoogleMaps(key){
@@ -1115,18 +1116,20 @@ async function openGMap(city){
   wrap.querySelector('#mapList').onclick=()=>openGmapsList();
   const status=t=>{ const e=$('#mapStatus'); if(e){ e.innerHTML=t; e.hidden=!t; } };
   const run=++mapRun;
-  let Map,AdvancedMarkerElement,Place,InfoWindow,LatLngBounds;
+  let Map,AdvancedMarkerElement,Marker,Place,InfoWindow,LatLngBounds,Size,Point;
+  const cloudStyle=!!mapsMapId();   // a Map ID from Google Cloud; otherwise the app styles the map itself
   try{
     await loadGoogleMaps(key);
     ({Map,InfoWindow,LatLngBounds}=await google.maps.importLibrary('maps'));
-    ({AdvancedMarkerElement}=await google.maps.importLibrary('marker'));
+    ({AdvancedMarkerElement,Marker}=await google.maps.importLibrary('marker'));
+    ({Size,Point}=await google.maps.importLibrary('core'));
     ({Place}=await google.maps.importLibrary('places'));
   }catch(e){ status(esc(e.message||'Couldn’t load Google Maps')); return; }
   if(run!==mapRun)return;
   // where to start: a saved city centre, so the map shows straight away
   T.placeGeo=T.placeGeo||{};
   const start=(city&&T.placeGeo[city])||Object.values(T.placeGeo)[0]||{lat:51.507,lon:-0.127};
-  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,mapId:mapsMapId()||'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
+  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,...(cloudStyle?{mapId:mapsMapId()}:{styles:ACE_MAP_STYLE}),disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
   mapObj={remove(){}};
   const info=new InfoWindow({headerDisabled:true});
   map.addListener('click',()=>info.close());
@@ -1138,6 +1141,10 @@ async function openGMap(city){
   // found before by Google (on either phone): straight on the map
   spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.g&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.url=g.url||''; s.city=cityOfPoint(s.pt); } });
   let current=city, markers=[];
+  function pinSvg(s){ const t=TYPES[s.cat]||TYPES.booking;
+    const ring=s.idea?'<circle cx="18" cy="18" r="15" fill="#fff" stroke="'+t.color+'" stroke-width="2.5" stroke-dasharray="4 3"/>':'<circle cx="18" cy="18" r="15.5" fill="'+t.color+'" stroke="#fff" stroke-width="2.5"/>';
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">'+ring+'<g transform="translate(9.5 9.5) scale(.71)" fill="none" stroke="'+(s.idea?t.color:'#fff')+'" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</g></svg>';
+    return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg); }
   function pinEl(s){ const t=TYPES[s.cat]||TYPES.booking; const el=document.createElement('div'); el.className='pin'+(s.idea?' idea':'');
     el.innerHTML='<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>'; return el; }
   function popup(s){
@@ -1150,10 +1157,11 @@ async function openGMap(city){
     return div;
   }
   function draw(fit){
-    markers.forEach(m=>{ m.map=null; }); markers=[];
+    markers.forEach(m=>{ if(m.setMap)m.setMap(null); else m.map=null; }); markers=[];
     const shown=spots.filter(s=>s.pt&&(!current||s.city===current));
     shown.forEach(s=>{
-      const m=new AdvancedMarkerElement({map,position:{lat:s.pt.lat,lng:s.pt.lon},content:pinEl(s),title:s.name,gmpClickable:true});
+      const m=cloudStyle?new AdvancedMarkerElement({map,position:{lat:s.pt.lat,lng:s.pt.lon},content:pinEl(s),title:s.name,gmpClickable:true})
+        :new Marker({map,position:{lat:s.pt.lat,lng:s.pt.lon},title:s.name,icon:{url:pinSvg(s),scaledSize:new Size(36,36),anchor:new Point(18,18)},optimized:false});
       m.addListener('click',()=>{ info.setContent(popup(s)); info.open({map,anchor:m}); });
       markers.push(m);
     });
@@ -1201,18 +1209,11 @@ function openMapsKeySetup(){
     '<li>Edit the key. Under <b>Application restrictions</b> choose <b>Websites</b> and add <b>https://ashroll-jpg.github.io/*</b>. Under <b>API restrictions</b> choose <b>Restrict key</b> and tick the two APIs above. Save.</li>'+
     '<li>Copy the key and paste it here.</li></ol>'+
     '<label class="f">Key<input type="text" id="mkIn" value="'+esc(mapsKeyAny())+'" placeholder="AIza…" autocapitalize="off" autocomplete="off" spellcheck="false"></label>'+
-    '<div class="label">Ace Travel look (optional)</div>'+
-    '<ol class="note" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px">'+
-    '<li>Tap <b>Copy map style</b> below.</li>'+
-    '<li>In Google Cloud go to <b>Google Maps Platform → Map Styles → Create style</b>, choose <b>Import JSON</b>, paste, and save it as <b>Ace Travel</b>.</li>'+
-    '<li>Go to <b>Map Management → Create Map ID</b>: name <b>Ace Travel</b>, type <b>JavaScript</b> (Vector). Save, then on the Map ID page set its style to <b>Ace Travel</b> and save.</li>'+
-    '<li>Copy the <b>Map ID</b> and paste it below.</li></ol>'+
-    '<button class="btn ghost" id="mkC">Copy map style</button>'+
-    '<label class="f">Map ID<input type="text" id="mkM" value="'+esc(mapsMapId())+'" placeholder="e.g. 8f3a1c2b9d4e5f60" autocapitalize="off" autocomplete="off" spellcheck="false"></label>'+
+    '<div class="note">The map uses the Ace Travel look automatically. Only fill in a Map ID if you’ve made your own style in Google Cloud.</div>'+
+    '<label class="f">Map ID<input type="text" id="mkM" value="'+esc(mapsMapId())+'" placeholder="Optional" autocapitalize="off" autocomplete="off" spellcheck="false"></label>'+
     '<button class="btn" id="mkS">Save</button>'+
     '<div class="note">It’s saved on this phone and on your trips, so your wife’s phone gets it too. Because it only works on this app’s web address, it’s safe to share that way.</div>';
   openSheet(h,s=>{
-    s.querySelector('#mkC').onclick=async()=>{ try{ const t=await (await fetch('map-style.json',{cache:'no-store'})).text(); await navigator.clipboard.writeText(t); toast('Map style copied'); }catch(e){ window.open('map-style.json','_blank'); } };
     s.querySelector('#mkS').onclick=()=>{
       const k=s.querySelector('#mkIn').value.trim(), mid=s.querySelector('#mkM').value.trim();
       if(mid&&!/^[A-Za-z0-9_-]{6,}$/.test(mid)){ toast('That doesn’t look like a Map ID'); return; }
