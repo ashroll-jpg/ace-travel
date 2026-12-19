@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.4';
+const BUILD='Build 2026.12.19 · v2.5';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -26,6 +26,7 @@ const IC={
   paste:SVG('<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>'),
   idea:SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'),
   cal:SVG('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  map:SVG('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>'),
   pin:SVG('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
 };
 const TYPES={
@@ -215,7 +216,7 @@ function render(){
   const tabs=[showNext&&['next','Next up'],['plan','Plan'],['ideas','Ideas'+(ideaN?' · '+ideaN:'')],['bookings','Bookings']].filter(Boolean);
   app.innerHTML=
     '<div class="topbar"><button class="circ" aria-label="All trips" onclick="goHome()">'+IC.back+'</button>'+
-    '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
+    '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ" aria-label="Map" onclick="openMapPicker()">'+IC.map+'</button><button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
     '<div class="title"><h1>'+esc(D.name||'Untitled trip')+'</h1><div class="sub"><span>'+esc(st.sp?spanLabel(st.sp):'No dates yet')+'</span>'+(st.text&&st.kind!=='after'?'<span class="chip'+(st.kind==='during'?' olive':'')+'">'+esc(st.text)+'</span>':'')+'</div></div>'+
     '<div class="tabs" role="tablist">'+tabs.map(t=>'<button role="tab" aria-selected="'+(VIEW===t[0])+'" onclick="setView(\''+t[0]+'\')">'+esc(t[1])+'</button>').join('')+'</div>'+
     '<section class="view" id="view"></section>';
@@ -255,7 +256,7 @@ function openTrip(id){
   const st=statusOf(D); VIEW=st.kind==='during'?'next':'plan';
   ls.set('ace2_open',id); render(); window.scrollTo(0,0); refreshInbox();
 }
-function goHome(){ D=null; ls.set('ace2_open',null); closeSheet(); render(); window.scrollTo(0,0); }
+function goHome(){ closeMap(); D=null; ls.set('ace2_open',null); closeSheet(); render(); window.scrollTo(0,0); }
 
 /* ---- plan ---- */
 function renderPlan(v,st){
@@ -949,6 +950,113 @@ function openInboxSetup(){
     };
   });
 }
+
+/* ---------------- Map: stays, bookings and ideas, by city ---------------- */
+const GEO_KEY='ace2_geo';
+let geoCache=ls.get(GEO_KEY,{})||{};
+const kmBetween=(a,b)=>{ const R=6371, dLa=(b.lat-a.lat)*Math.PI/180, dLo=(b.lon-a.lon)*Math.PI/180;
+  const x=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(x)); };
+// one place lookup (Photon, OpenStreetMap data), cached on this phone
+async function geo(q,near){
+  const key=q.toLowerCase().trim()+(near?'|'+near.lat.toFixed(2)+','+near.lon.toFixed(2):'');
+  if(key in geoCache)return geoCache[key];
+  let out=null;
+  try{
+    const r=await fetch('https://photon.komoot.io/api/?limit=1&q='+encodeURIComponent(q)+(near?'&lat='+near.lat+'&lon='+near.lon+'&zoom=12&location_bias_scale=0.5':''));
+    if(!r.ok)throw new Error('lookup '+r.status);
+    const f=((await r.json()).features||[])[0];
+    if(f)out={lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0]};
+  }catch(e){ return undefined; }   // offline or busy: try again next time
+  geoCache[key]=out; ls.set(GEO_KEY,geoCache); return out;
+}
+function mapSpots(){
+  const out=[];
+  stays().forEach(s=>{ const hb=hotelBookingFor(s.L)||{}; const addr=s.L.address||hb.address||'';
+    out.push({name:s.L.name||'Stay',cat:'hotel',sub:'Stay · '+shortDay(s.ci)+(s.co?' – '+shortDay(s.co):''),addr,q:addr||s.L.name,open:()=>openStay(s.L)}); });
+  (D.bookings||[]).forEach(b=>{
+    if(b.cat==='flight'||isStayDup(b))return;
+    const k=keyOf(bookingDate(b)), name=b.title||typeOf(b).label;
+    if(!b.address&&b.cat==='train')return;    // a train is a journey, not a spot
+    out.push({name,cat:b.cat||'booking',sub:(b.tentative?'Idea':typeOf(b).label)+(k!=null?' · '+shortDay(k):''),addr:b.address||'',q:b.address||name,idea:!!b.tentative,open:()=>openBooking(b)});
+  });
+  (D.wishlist||[]).forEach(w=>{ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return;
+    out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,open:()=>openIdea(w)}); });
+  return out;
+}
+function openMapPicker(){
+  const places=tripPlaces(D);
+  let h='<div class="sh"><h2>Which city?</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<button class="opt" data-c=""><span class="oi">'+IC.map+'</span><span><div class="ot">All of '+esc(D.name||'the trip')+'</div><div class="os">Everything on one map</div></span></button>';
+  places.forEach(p=>{ h+='<button class="opt" data-c="'+esc(p)+'"><span class="oi">'+IC.pin+'</span><span><div class="ot">'+esc(p)+'</div></span></button>'; });
+  if(!places.length)h+='<div class="note">Add a hotel or a flight and its city shows up here.</div>';
+  openSheet(h,s=>s.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ closeSheet(true); openMap(b.dataset.c); }));
+}
+function loadCss(href){ return new Promise(res=>{ const l=document.createElement('link'); l.rel='stylesheet'; l.href=href; l.onload=res; l.onerror=res; document.head.appendChild(l); }); }
+let mapObj=null, mapLayer=null, mapRun=0;
+async function openMap(city){
+  closeMap();
+  const T=D, places=tripPlaces(T);
+  const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
+  wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div id="map"></div><div class="map-status" id="mapStatus"><span class="spin"></span>Finding places…</div>';
+  document.body.appendChild(wrap); document.body.style.overflow='hidden';
+  wrap.querySelector('#mapX').onclick=closeMap;
+  wrap.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ wrap.querySelectorAll('[data-c]').forEach(x=>x.setAttribute('aria-pressed',x===b)); showCity(b.dataset.c); });
+  const status=t=>{ const e=$('#mapStatus'); if(e){ e.innerHTML=t; e.hidden=!t; } };
+  try{
+    if(!window.L){ await loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'); await loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'); }
+  }catch(e){ status('The map needs a connection the first time.'); return; }
+  if(!$('#mapWrap'))return;
+  mapObj=L.map('map',{zoomControl:false,attributionControl:true}).setView([51.5,-0.12],4);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}).addTo(mapObj);
+  mapLayer=L.layerGroup().addTo(mapObj);
+  const run=++mapRun;
+  // city centres first, then every spot near one of them
+  const centres={};
+  for(const p of places){ const g=await geo(p); if(g)centres[p]=g; }
+  const spots=mapSpots(); let missing=0;
+  const cityOfPoint=pt=>{ let best='',d=1e9; Object.keys(centres).forEach(c=>{ const k=kmBetween(pt,centres[c]); if(k<d){ d=k; best=c; } }); return d<60?best:''; };
+  let current=city;
+  function showCity(c){
+    current=c; if(!mapObj)return;
+    mapLayer.clearLayers();
+    const shown=spots.filter(s=>s.pt&&(!c||s.city===c));
+    shown.forEach(s=>{
+      const t=TYPES[s.cat]||TYPES.booking;
+      const icon=L.divIcon({className:'pin'+(s.idea?' idea':''),html:'<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]});
+      const m=L.marker([s.pt.lat,s.pt.lon],{icon,title:s.name}).addTo(mapLayer);
+      const gq=encodeURIComponent(s.name+(s.addr?', '+s.addr:(s.city?', '+s.city:'')));
+      const div=document.createElement('div'); div.className='pop';
+      div.innerHTML='<div class="pt">'+esc(s.name)+'</div><div class="ps">'+esc(s.sub)+'</div>'+(s.addr?'<div class="ps">'+esc(s.addr)+'</div>':'')+
+        '<a class="pill gold" href="https://www.google.com/maps/search/?api=1&query='+gq+'" target="_blank" rel="noopener">Open in Google Maps</a><button class="pill">Details</button>';
+      div.querySelector('button').onclick=()=>s.open();
+      m.bindPopup(div,{closeButton:false,minWidth:200});
+    });
+    if(shown.length)mapObj.fitBounds(L.latLngBounds(shown.map(s=>[s.pt.lat,s.pt.lon])).pad(0.25),{maxZoom:15});
+    else if(c&&centres[c])mapObj.setView([centres[c].lat,centres[c].lon],13);
+    else if(Object.keys(centres).length)mapObj.fitBounds(L.latLngBounds(Object.values(centres).map(g=>[g.lat,g.lon])).pad(0.3));
+  }
+  showCity(current);
+  for(let i=0;i<spots.length;i++){
+    if(run!==mapRun)return;
+    const s=spots[i];
+    status('<span class="spin"></span>Finding places… '+(i+1)+' of '+spots.length);
+    let pt=null;
+    if(s.addr)pt=await geo(s.addr);
+    if(!pt){ // a name without an address: look near each city on the trip
+      const order=current&&centres[current]?[current,...Object.keys(centres).filter(c=>c!==current)]:Object.keys(centres);
+      for(const c of order){ const g=await geo(s.q,centres[c]); if(g&&kmBetween(g,centres[c])<40){ pt=g; break; } }
+      if(!pt&&!order.length&&s.addr===''){ pt=await geo(s.q); }
+    }
+    if(pt){ s.pt=pt; s.city=cityOfPoint(pt); } else missing++;
+    if(i%3===2||i===spots.length-1)showCity(current);
+  }
+  const n=spots.filter(s=>s.pt).length;
+  status(missing?n+' on the map · '+missing+' couldn’t be found (add an address to place them)':'');
+  setTimeout(()=>{ if(run===mapRun)status(''); },missing?6000:100);
+}
+function closeMap(){ mapRun++; const w=$('#mapWrap'); if(w)w.remove(); if(mapObj){ mapObj.remove(); mapObj=null; } if(!sheetEl)document.body.style.overflow=''; }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!sheetEl)closeMap(); });
 
 /* ---------------- Ask ---------------- */
 const askHist={};
