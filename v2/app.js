@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.8';
+const BUILD='Build 2026.12.19 · v2.9';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -1074,6 +1074,7 @@ async function openMap(city){
 }
 /* ---------------- Google Maps (when a key is set) ---------------- */
 const mapsKey=()=>mapsKeyAny();
+function mapsMapId(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_mapid')||''; }catch(e){} return k||(D&&D.mapsMapId)||((STORE.trips.find(t=>t.mapsMapId)||{}).mapsMapId)||''; }
 function mapsKeyAny(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_key')||''; }catch(e){} return k||(D&&D.mapsKey)||((STORE.trips.find(t=>t.mapsKey)||{}).mapsKey)||''; }
 let gmapsLoading=null, gmapsFailed='';
 window.gm_authFailure=()=>{ gmapsFailed='Google rejected the Maps key. Check it’s allowed for this site and that Maps JavaScript API and Places API (New) are turned on.'; const e=$('#mapStatus'); if(e){ e.hidden=false; e.textContent=gmapsFailed; } };
@@ -1125,7 +1126,7 @@ async function openGMap(city){
   // where to start: a saved city centre, so the map shows straight away
   T.placeGeo=T.placeGeo||{};
   const start=(city&&T.placeGeo[city])||Object.values(T.placeGeo)[0]||{lat:51.507,lon:-0.127};
-  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,mapId:'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
+  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,mapId:mapsMapId()||'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
   mapObj={remove(){}};
   const info=new InfoWindow({headerDisabled:true});
   map.addListener('click',()=>info.close());
@@ -1200,11 +1201,23 @@ function openMapsKeySetup(){
     '<li>Edit the key. Under <b>Application restrictions</b> choose <b>Websites</b> and add <b>https://ashroll-jpg.github.io/*</b>. Under <b>API restrictions</b> choose <b>Restrict key</b> and tick the two APIs above. Save.</li>'+
     '<li>Copy the key and paste it here.</li></ol>'+
     '<label class="f">Key<input type="text" id="mkIn" value="'+esc(mapsKeyAny())+'" placeholder="AIza…" autocapitalize="off" autocomplete="off" spellcheck="false"></label>'+
+    '<div class="label">Ace Travel look (optional)</div>'+
+    '<ol class="note" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px">'+
+    '<li>Tap <b>Copy map style</b> below.</li>'+
+    '<li>In Google Cloud go to <b>Google Maps Platform → Map Styles → Create style</b>, choose <b>Import JSON</b>, paste, and save it as <b>Ace Travel</b>.</li>'+
+    '<li>Go to <b>Map Management → Create Map ID</b>: name <b>Ace Travel</b>, type <b>JavaScript</b> (Vector). Save, then on the Map ID page set its style to <b>Ace Travel</b> and save.</li>'+
+    '<li>Copy the <b>Map ID</b> and paste it below.</li></ol>'+
+    '<button class="btn ghost" id="mkC">Copy map style</button>'+
+    '<label class="f">Map ID<input type="text" id="mkM" value="'+esc(mapsMapId())+'" placeholder="e.g. 8f3a1c2b9d4e5f60" autocapitalize="off" autocomplete="off" spellcheck="false"></label>'+
     '<button class="btn" id="mkS">Save</button>'+
     '<div class="note">It’s saved on this phone and on your trips, so your wife’s phone gets it too. Because it only works on this app’s web address, it’s safe to share that way.</div>';
   openSheet(h,s=>{
+    s.querySelector('#mkC').onclick=async()=>{ try{ const t=await (await fetch('map-style.json',{cache:'no-store'})).text(); await navigator.clipboard.writeText(t); toast('Map style copied'); }catch(e){ window.open('map-style.json','_blank'); } };
     s.querySelector('#mkS').onclick=()=>{
-      const k=s.querySelector('#mkIn').value.trim();
+      const k=s.querySelector('#mkIn').value.trim(), mid=s.querySelector('#mkM').value.trim();
+      if(mid&&!/^[A-Za-z0-9_-]{6,}$/.test(mid)){ toast('That doesn’t look like a Map ID'); return; }
+      try{ if(mid)localStorage.setItem('ace2_gmaps_mapid',mid); else localStorage.removeItem('ace2_gmaps_mapid'); }catch(e){}
+      STORE.trips.forEach(t=>{ if(mid)t.mapsMapId=mid; else delete t.mapsMapId; });
       if(k&&!/^AIza[\w-]{20,}$/.test(k)){ toast('That doesn’t look like a Google key (it starts with AIza)'); return; }
       try{ if(k)localStorage.setItem('ace2_gmaps_key',k); else localStorage.removeItem('ace2_gmaps_key'); }catch(e){}
       STORE.trips.forEach(t=>{ if(k)t.mapsKey=k; else delete t.mapsKey; });
