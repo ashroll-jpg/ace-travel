@@ -1,0 +1,1090 @@
+/* Ace Travel v2: plan first, then Next up.
+   Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
+'use strict';
+const BUILD='Build 2026.12.19 · v2.1';
+
+/* ---------------- small helpers ---------------- */
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>(s==null?'':''+s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SJ=x=>JSON.stringify(x===undefined?null:x);
+const sclone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
+const DAY=864e5;
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MON3=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ls={get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
+          set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }};
+const getKey=()=>{ try{ return localStorage.getItem('trip_api_key')||''; }catch(e){ return ''; } };
+const isStandalone=()=>(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+const SVG=(p,extra)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'+(extra||'')+'>'+p+'</svg>';
+const IC={
+  back:SVG('<path d="M15 18l-6-6 6-6"/>'),
+  more:SVG('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
+  ask:SVG('<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/>'),
+  mail:SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  file:SVG('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
+  paste:SVG('<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>'),
+  idea:SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'),
+  cal:SVG('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  pin:SVG('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
+};
+const TYPES={
+  flight:{label:'Flight',color:'#3E6E8C',icon:'<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>'},
+  hotel:{label:'Stay',color:'#8a6d3b',icon:'<path d="M3 21V7l9-4 9 4v14M3 21h18M9 21v-5h6v5"/>'},
+  restaurant:{label:'Food',color:'#b0592f',icon:'<path d="M5 2v7a3 3 0 0 0 6 0V2M8 9v13M17 2c-1.5 0-3 1.5-3 5s1.5 4 3 4v11"/>'},
+  coffee:{label:'Café',color:'#7a5230',icon:'<path d="M4 8h13v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM17 9h2a2 2 0 0 1 0 4h-2"/>'},
+  event:{label:'Event',color:'#7a4fb0',icon:'<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2 2 2 0 0 0 0 4 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 2 2 0 0 0 0-4z"/>'},
+  museum:{label:'Sights',color:'#9a7b3c',icon:'<path d="M3 9l9-5 9 5M4 9h16M6 9v8m4-8v8m4-8v8m4-8v8M3 21h18"/>'},
+  spa:{label:'Spa',color:'#4f9e8a',icon:'<path d="M12 21c-4-3-7-6-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 4-3 7-7 10z"/>'},
+  shopping:{label:'Shopping',color:'#a44f7a',icon:'<path d="M6 2 4 6v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6l-2-4zM4 6h16"/>'},
+  train:{label:'Train',color:'#356b6b',icon:'<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l1.5-2m6.5 2-1.5-2"/>'},
+  car:{label:'Car',color:'#5a6b4a',icon:'<path d="M5 13l1.5-4.5A2 2 0 0 1 8.4 7h7.2a2 2 0 0 1 1.9 1.5L19 13M4 13h16v3H4zM7 16v2m10-2v2"/>'},
+  activity:{label:'Activity',color:'#6b7355',icon:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>'},
+  plan:{label:'Plan',color:'#646B4E',icon:'<path d="M4 6h16M4 12h10M4 18h7"/>'},
+  booking:{label:'Booking',color:'#6b7355',icon:'<path d="M5 4h14a1 1 0 0 1 1 1v15l-4-2-4 2-4-2-4 2V5a1 1 0 0 1 1-1z"/>'},
+};
+const typeOf=b=>TYPES[(b&&b.cat||'').toLowerCase()]||(b&&b.kind==='Flight'?TYPES.flight:TYPES.booking);
+const icon=(cat,size)=>{ const t=TYPES[cat]||TYPES.booking; return '<svg class="ric" viewBox="0 0 24 24" fill="none" stroke="'+t.color+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="'+t.label+'"'+(size?' style="width:'+size+'px;height:'+size+'px"':'')+'>'+t.icon+'</svg>'; };
+
+/* ---------------- dates (same rules as the classic app) ---------------- */
+const MONTHS={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+const WEEKDAY_RE=/\b(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b/;
+const WEEKDAY_N={sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6};
+function parseLoose(s){
+  if(!s)return null; s=(''+s).toLowerCase();
+  const iso=s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if(iso)return {mon:+iso[2]-1,day:+iso[3],isoYear:+iso[1]};
+  const num=s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if(num){ let y=num[3]?+num[3]:null; if(y&&y<100)y+=2000; return {mon:+num[1]-1,day:+num[2],year:y}; }
+  let mon=null; for(const k in MONTHS){ if(s.includes(k)){ mon=MONTHS[k]; break; } }
+  if(mon===null)return null;
+  const dm=s.match(/\b(\d{1,2})\b/), yr=s.match(/\b(20\d{2})\b/), wd=s.match(WEEKDAY_RE);
+  const out={mon,day:dm?+dm[1]:1}; if(yr)out.year=+yr[1]; if(wd)out.dow=WEEKDAY_N[wd[1].slice(0,3)];
+  return out;
+}
+function tripDateStrings(T){ const out=[];
+  (T.bookings||[]).forEach(b=>['when','date','depDate','arrDate','checkIn','checkOut'].forEach(k=>b[k]&&out.push(b[k])));
+  (T.days||[]).forEach(d=>d.date&&out.push(d.date)); (T.lodging||[]).forEach(L=>{ L.checkIn&&out.push(L.checkIn); L.checkOut&&out.push(L.checkOut); });
+  if(T.dates)out.push(T.dates); return out; }
+function weekdayYear(p){ const y0=new Date().getFullYear(); let best=null;
+  for(let y=y0-3;y<=y0+3;y++){ const t=new Date(y,p.mon,p.day); if(t.getDay()!==p.dow)continue; if(best==null||Math.abs(t-Date.now())<Math.abs(best-Date.now()))best=t.getTime(); }
+  return best; }
+function tripAnchor(T){
+  if(!T)return Date.now();
+  if(T.anchor&&T.anchorV===2)return T.anchor;
+  if(T.start){ const s=isoKey(T.start); if(s)return s; }
+  const ps=tripDateStrings(T).map(parseLoose).filter(Boolean);
+  const written=ps.filter(p=>p.year).map(p=>new Date(p.year,p.mon,p.day).getTime());
+  if(written.length)return Math.min(...written);
+  const votes=ps.filter(p=>p.dow!=null).map(weekdayYear).filter(Boolean);
+  if(votes.length){ const byYear={}; votes.forEach(t=>{ const y=new Date(t).getFullYear(); (byYear[y]=byYear[y]||[]).push(t); });
+    const top=Object.values(byYear).sort((a,b)=>b.length-a.length)[0]; return Math.min(...top); }
+  const picked=ps.filter(p=>p.isoYear).map(p=>new Date(p.isoYear,p.mon,p.day).getTime());
+  if(picked.length&&!T.anchor)return Math.min(...picked);
+  return T.anchor||Date.now();
+}
+function stampAnchor(T){ if(T&&!(T.anchor&&T.anchorV===2)){ T.anchor=tripAnchor(Object.assign({},T,{anchor:T.anchor,anchorV:0})); T.anchorV=2; return true; } return false; }
+function toSortable(p,a){
+  if(p.year)return new Date(p.year,p.mon,p.day).getTime();
+  const from=(a>3000?a:Date.now())-61*DAY, y=new Date(from).getFullYear();
+  let t=new Date(y,p.mon,p.day).getTime(); if(t<from)t=new Date(y+1,p.mon,p.day).getTime();
+  if(p.dow!=null&&new Date(t).getDay()!==p.dow){
+    const Y=new Date(t).getFullYear();
+    for(const y2 of [Y+1,Y-1,Y+2,Y-2]){ const t2=new Date(y2,p.mon,p.day); if(t2.getDay()===p.dow){ t=t2.getTime(); break; } }
+  }
+  return t;
+}
+function normDay(ts){ const d=new Date(ts); return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime(); }
+function keyOf(str,T){ const p=parseLoose(str); return p?normDay(toSortable(p,tripAnchor(T||D))):null; }
+function isoKey(iso){ const m=(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m?new Date(+m[1],+m[2]-1,+m[3]).getTime():null; }
+function keyIso(k){ const d=new Date(k); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// how dates are written into the trip: "Sat, 26 Dec 2026" (the classic app reads these too)
+function storeDate(k){ const d=new Date(k); return DOW[d.getDay()]+', '+d.getDate()+' '+MON3[d.getMonth()]+' '+d.getFullYear(); }
+const shortDay=k=>{ const d=new Date(k); return MON3[d.getMonth()]+' '+d.getDate(); };
+const longDay=k=>{ const d=new Date(k); return DOW[d.getDay()]+' '+d.getDate()+' '+MON3[d.getMonth()]; };
+function timeToMin(s){
+  if(!s)return 9999;
+  let m=(''+s).match(/(\d{1,2}):(\d{2})\s*(am|pm)/i)||(''+s).match(/\b(\d{1,2})\s*(am|pm)/i);
+  if(m){ let hh=+m[1]; const mm=m[2]&&/^\d+$/.test(m[2])?+m[2]:0; const ap=(m[3]||m[2]||'').toLowerCase();
+    if(ap==='pm'&&hh<12)hh+=12; if(ap==='am'&&hh===12)hh=0; return hh*60+mm; }
+  m=(''+s).match(/\b(\d{1,2}):(\d{2})\b/); if(m)return (+m[1])*60+(+m[2]);
+  return 9999;
+}
+function fmtClock(min){ if(min==null||min>=9999)return ''; let h=Math.floor(min/60), m=min%60; const ap=h>=12?'pm':'am'; h=h%12||12; return h+(m?':'+String(m).padStart(2,'0'):'')+ap; }
+function minToHHMM(min){ return min>=9999?'':String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0'); }
+const today0=()=>normDay(Date.now());
+const nowMin=()=>{ const d=new Date(); return d.getHours()*60+d.getMinutes(); };
+function untilText(ms){
+  const m=Math.round(ms/60000); if(m<1)return 'now'; if(m<60)return 'in '+m+' min';
+  const h=Math.floor(m/60), r=m%60; if(h<24)return 'in '+h+' hr'+(r?' '+r+' min':'');
+  const d=Math.round(ms/DAY); return 'in '+d+' day'+(d===1?'':'s');
+}
+
+/* ---------------- storage ---------------- */
+const STORE_KEY='ace2_store', BASE_KEY='ace2_base', ME_KEY='ace-me';
+function fresh(name){ return {id:uid(),anchor:Date.now(),anchorV:2,name:name||'',dates:'',cur:'€',cover:'',days:[],lodging:[],bookings:[],wishlist:[],packing:[],phrases:[],numbers:[],addresses:[],budget:[],docs:[]}; }
+let STORE=ls.get(STORE_KEY,null);
+if(!STORE||!Array.isArray(STORE.trips)){
+  // first open on this phone: start from the classic app's trips if it has any here
+  const old=ls.get('ace_trips_v1',null);
+  STORE={trips:(old&&Array.isArray(old.trips))?old.trips.map(t=>{ const c=sclone(t); delete c.docs; c.docs=[]; return c; }):[]};
+  ls.set(STORE_KEY,STORE);
+}
+let D=null;          // the open trip
+let VIEW='plan';     // plan | ideas | bookings | next
+let saveT=0;
+function save(){ clearTimeout(saveT); saveT=setTimeout(persist,120); }
+function persist(){ clearTimeout(saveT); ls.set(STORE_KEY,STORE); scheduleCloud(); }
+function commit(){ persist(); render(); }
+const getMe=()=>Object.assign({name:'',color:'#C2432A'},ls.get(ME_KEY,{})||{});
+function initialsOf(n){ const w=(n||'').trim().split(/\s+/).filter(Boolean); return w.length?(w[0][0]+(w.length>1?w[w.length-1][0]:'')).toUpperCase():''; }
+function meStamp(){ const m=getMe(), i=initialsOf(m.name); return i?{i,c:m.color}:undefined; }
+
+/* ---------------- what's on each day ---------------- */
+const bookingDate=b=>b.cat==='flight'?(b.depDate||b.date||''):(b.date||b.when||'');
+const bookingTime=b=>b.cat==='flight'?(b.depTime||b.time||''):(b.time||b.when||'');
+const cityOf=s=>(s||'').split(',')[0].trim();
+function bookingLabel(b){
+  if(b.cat==='flight'){ const to=cityOf(b.toCity)||b.destCity||b.toCode; return (b.flightNo?b.flightNo+' ':'Flight ')+(to?'to '+to:''); }
+  return b.title||typeOf(b).label;
+}
+// lodging + the hotel booking it was imported with
+function stays(T){ T=T||D; return (T.lodging||[]).map(L=>{ const ci=keyOf(L.checkIn,T), co=keyOf(L.checkOut,T); return {L,ci,co:co||(ci!=null?ci+DAY:null)}; }).filter(s=>s.ci!=null); }
+function hotelBookingFor(L,T){ T=T||D; const n=(L.name||'').toLowerCase().trim(); return (T.bookings||[]).find(b=>b.cat==='hotel'&&(b.title||'').toLowerCase().trim()===n); }
+function isStayDup(b,T){ T=T||D; if(b.cat!=='hotel')return false; const n=(b.title||'').toLowerCase().trim(); return (T.lodging||[]).some(L=>(L.name||'').toLowerCase().trim()===n); }
+// every dated thing, as {key,min,kind,label,sub,cat,ref,tentative}
+function dayItems(T){
+  T=T||D; const out=[];
+  (T.bookings||[]).forEach(b=>{
+    if(b.cat==='hotel'&&isStayDup(b,T))return;
+    if(b.cat==='hotel'){ const k=keyOf(b.checkIn||bookingDate(b),T); if(k!=null)out.push({key:k,min:9998,kind:'booking',label:'Check in · '+(b.title||'Hotel'),sub:b.address||'',cat:'hotel',ref:b}); return; }
+    const k=keyOf(bookingDate(b),T); if(k==null)return;
+    const min=timeToMin(bookingTime(b));
+    if(b.cat==='flight'){
+      const from=cityOf(b.fromCity)||b.fromCode||'';
+      out.push({key:k,min,kind:'booking',label:'Fly to '+(cityOf(b.toCity)||b.destCity||b.toCode||'?'),sub:[b.flightNo,fmtClock(min),from&&'from '+from].filter(Boolean).join(' · '),cat:'flight',ref:b});
+      const ak=b.arrDate?keyOf(b.arrDate,T):null;
+      if(ak!=null&&ak!==k)out.push({key:ak,min:timeToMin(b.arrTime),kind:'arrive',label:'Land in '+(cityOf(b.toCity)||b.toCode||'?'),sub:[b.flightNo,b.toCode].filter(Boolean).join(' · '),cat:'flight',ref:b});
+      return;
+    }
+    out.push({key:k,min,kind:'booking',label:b.title||typeOf(b).label,sub:[min<9999?fmtClock(min):'',b.tentative?'Idea':typeOf(b).label,b.address&&cityOf(b.address)].filter(Boolean).join(' · '),cat:(b.cat||'booking'),ref:b,tentative:!!b.tentative});
+  });
+  stays(T).forEach(s=>{
+    out.push({key:s.ci,min:timeToMin(s.L.checkInTime)||9997,kind:'checkin',label:'Check in · '+(s.L.name||'Stay'),sub:s.L.address||'',cat:'hotel',ref:s.L});
+    if(s.co!=null)out.push({key:s.co,min:timeToMin(s.L.checkOutTime)<9999?timeToMin(s.L.checkOutTime):600,kind:'checkout',label:'Check out · '+(s.L.name||'Stay'),sub:'',cat:'hotel',ref:s.L});
+  });
+  const flightDays=new Set(out.filter(x=>x.cat==='flight').map(x=>x.key));
+  (T.days||[]).forEach(d=>{
+    if(!(d.title||d.plan))return;
+    const k=keyOf(d.date,T); if(k==null)return;
+    if(/^fly to\b/i.test(d.title||'')&&flightDays.has(k))return;   // the classic app's copy of a flight
+    out.push({key:k,min:timeToMin(d.time)<9999?timeToMin(d.time):9990,kind:'plan',label:d.title||'Plan',sub:(d.plan||'').split('\n')[0],cat:'plan',ref:d});
+  });
+  return out.sort((a,b)=>a.key-b.key||a.min-b.min);
+}
+function span(T){
+  T=T||D; const ks=dayItems(T).map(x=>x.key);
+  stays(T).forEach(s=>{ ks.push(s.ci); if(s.co!=null)ks.push(s.co); });
+  const s0=isoKey(T.start), e0=isoKey(T.end);
+  if(s0!=null)ks.push(s0); if(e0!=null)ks.push(e0);
+  if(!ks.length)return null;
+  return {start:s0!=null?s0:Math.min(...ks), end:Math.max(e0!=null?e0:-Infinity,...ks)};
+}
+function spanLabel(sp){ if(!sp)return ''; const n=Math.round((sp.end-sp.start)/DAY)+1;
+  const a=new Date(sp.start), b=new Date(sp.end);
+  return (sp.start===sp.end?shortDay(sp.start):shortDay(sp.start)+' – '+(a.getMonth()===b.getMonth()?b.getDate():shortDay(sp.end)))+' · '+n+' day'+(n===1?'':'s'); }
+function statusOf(T){
+  const sp=span(T); if(!sp)return {kind:'nodates'};
+  const t=today0(), n=Math.round((sp.end-sp.start)/DAY)+1;
+  if(t<sp.start){ const d=Math.round((sp.start-t)/DAY); return {kind:'before',sp,days:d,text:d===1?'Tomorrow':'In '+d+' days'}; }
+  if(t<=sp.end)return {kind:'during',sp,text:'Day '+(Math.round((t-sp.start)/DAY)+1)+' of '+n};
+  return {kind:'after',sp,text:'Done'};
+}
+// where you sleep on a given night
+function stayOn(k){ return stays().find(s=>k>=s.ci&&k<s.co); }
+
+/* ---------------- render ---------------- */
+function render(){
+  const app=$('#app');
+  $('#navTrips').classList.toggle('on',!D);
+  if(!D){ app.innerHTML=homeHTML(); bindHome(); return; }
+  const st=statusOf(D);
+  const showNext=st.kind==='during'||(st.kind==='before'&&st.days<=1);
+  if(VIEW==='next'&&!showNext)VIEW='plan';
+  const ideaN=(D.wishlist||[]).length;
+  const tabs=[showNext&&['next','Next up'],['plan','Plan'],['ideas','Ideas'+(ideaN?' · '+ideaN:'')],['bookings','Bookings']].filter(Boolean);
+  app.innerHTML=
+    '<div class="topbar"><button class="circ" aria-label="All trips" onclick="goHome()">'+IC.back+'</button>'+
+    '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
+    '<div class="title"><h1>'+esc(D.name||'Untitled trip')+'</h1><div class="sub"><span>'+esc(st.sp?spanLabel(st.sp):'No dates yet')+'</span>'+(st.text&&st.kind!=='after'?'<span class="chip'+(st.kind==='during'?' olive':'')+'">'+esc(st.text)+'</span>':'')+'</div></div>'+
+    '<div class="tabs" role="tablist">'+tabs.map(t=>'<button role="tab" aria-selected="'+(VIEW===t[0])+'" onclick="setView(\''+t[0]+'\')">'+esc(t[1])+'</button>').join('')+'</div>'+
+    '<section class="view" id="view"></section>';
+  const v=$('#view');
+  if(VIEW==='plan')renderPlan(v,st);
+  else if(VIEW==='ideas')renderIdeas(v);
+  else if(VIEW==='bookings')renderBookings(v);
+  else renderNext(v);
+}
+function setView(v){ VIEW=v; render(); window.scrollTo(0,0); }
+
+/* ---- home: all trips ---- */
+function homeHTML(){
+  const list=STORE.trips.map(T=>({T,st:statusOf(T)}));
+  const order={during:0,before:1,nodates:2,after:3};
+  list.sort((a,b)=>order[a.st.kind]-order[b.st.kind]||((a.st.sp&&a.st.sp.start)||0)-((b.st.sp&&b.st.sp.start)||0));
+  const now=list.filter(x=>x.st.kind!=='after'), past=list.filter(x=>x.st.kind==='after').reverse();
+  const card=({T,st})=>{
+    let next='';
+    if(st.kind!=='after'){ const t=today0(); const it=dayItems(T).find(x=>x.key>=t&&x.kind!=='checkout'); if(it)next='<div class="tx">'+icon(it.cat,16)+'<span>'+esc(it.label)+' · '+esc(it.key===t?'today':shortDay(it.key))+'</span></div>'; }
+    return '<button class="trip" data-id="'+esc(T.id)+'"><div class="tn">'+esc(T.name||'Untitled trip')+'</div><div class="td"><span>'+esc(st.sp?spanLabel(st.sp):'No dates yet')+'</span>'+(st.text&&st.kind!=='after'?'<span class="chip'+(st.kind==='during'?' olive':'')+'">'+esc(st.text)+'</span>':'')+'</div>'+next+'</button>';
+  };
+  return '<div class="topbar"><div class="lockup"><svg><use href="#ace"/></svg>Ace Travel</div><button class="circ" aria-label="You" onclick="openYou()">'+SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>')+'</button></div>'+
+    '<div class="view">'+cloudBanner()+
+    (now.length?'<div class="sec-h"><h2>Your trips</h2></div>'+now.map(card).join(''):'<div class="empty">No trips yet.<br>Tap <b>+</b> to start one.</div>')+
+    (past.length?'<div class="label">Past trips</div>'+past.map(card).join(''):'')+'</div>';
+}
+function cloudBanner(){
+  if(fbUser&&fbUser.emailVerified)return '';
+  if(!fbReady)return '';
+  return '<button class="banner" onclick="openYou()"><span class="bi">'+SVG('<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 7.9H7z"/>')+'</span><span style="flex:1"><div class="bt">Sign in to see your shared trips</div><div class="bs">Same account as the classic app</div></span><span class="pill gold">Sign in</span></button>';
+}
+function bindHome(){ document.querySelectorAll('.trip').forEach(b=>b.onclick=()=>openTrip(b.dataset.id)); }
+function openTrip(id){
+  D=STORE.trips.find(t=>t.id===id)||null; if(!D)return;
+  if(stampAnchor(D))save();
+  const st=statusOf(D); VIEW=st.kind==='during'?'next':'plan';
+  ls.set('ace2_open',id); render(); window.scrollTo(0,0);
+}
+function goHome(){ D=null; ls.set('ace2_open',null); closeSheet(); render(); window.scrollTo(0,0); }
+
+/* ---- plan ---- */
+function renderPlan(v,st){
+  let h=inboxBanner();
+  if(!st.sp){
+    h+='<div class="empty">When are you going?<br><br><button class="btn" style="max-width:240px" onclick="openTripEdit()">Set the dates</button></div>';
+    h+='<div class="note" style="text-align:center">Or tap <b>+</b> to add a booking and the dates fill in.</div>';
+    v.innerHTML=h; return;
+  }
+  const items=dayItems(), byDay={};
+  items.forEach(x=>(byDay[x.key]=byDay[x.key]||[]).push(x));
+  const days=[]; for(let k=st.sp.start;k<=st.sp.end;k=normDay(k+DAY*1.5))days.push(k);
+  const planned=days.filter(k=>(byDay[k]||[]).length).length;
+  h+='<div class="sec-h"><h2>Your days</h2><span>'+planned+' planned · '+(days.length-planned)+' open</span></div>';
+  const t=today0();
+  days.forEach(k=>{
+    const its=byDay[k]||[], d=new Date(k);
+    const main=its.find(x=>x.kind!=='checkout')||its[0];
+    const stay=stayOn(k);
+    const cls='row'+(its.length?'':' open')+(k<t?' past':'')+(k===t?' today':'');
+    let mid, right='';
+    if(its.length){
+      const others=its.filter(x=>x!==main).map(x=>x.label);
+      mid='<div class="rt">'+esc(main.label)+'</div><div class="rs">'+esc([main.sub,...others].filter(Boolean).join(' · ')||(stay?'Staying at '+stay.L.name:''))+'</div>';
+      right=its.some(x=>x.tentative)?'<span class="tag">Idea</span>':icon(main.cat);
+    }else{
+      mid='<div class="rt">Open day</div><div class="rs">'+esc(stay?'Staying at '+(stay.L.name||'your stay'):'Nothing planned yet')+'</div>';
+      right='<span class="pill">Plan</span>';
+    }
+    h+='<button class="'+cls+'" onclick="openDay('+k+')"><div class="dnum"><div class="w">'+DOW[d.getDay()]+'</div><div class="n">'+d.getDate()+'</div></div><div class="rmid">'+mid+'</div>'+right+'</button>';
+  });
+  v.innerHTML=h;
+  if(st.kind==='during')setTimeout(()=>{ const e=v.querySelector('.row.today'); if(e)e.scrollIntoView({block:'center'}); },50);
+}
+
+/* ---- one day ---- */
+function openDay(k){
+  const its=dayItems().filter(x=>x.key===k);
+  const stay=stayOn(k);
+  const ideas=(D.wishlist||[]);
+  let h='<div class="sh"><h2>'+esc(longDay(k))+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+  if(stay)h+='<div class="note">'+IC.pin.replace('<svg','<svg style="width:14px;height:14px;vertical-align:-2px"')+' Staying at <b>'+esc(stay.L.name||'')+'</b></div>';
+  if(its.length)its.forEach((x,i)=>{ h+='<button class="row" data-i="'+i+'"><span class="time">'+esc(x.min<9000?fmtClock(x.min):'')+'</span><div class="rmid"><div class="rt">'+esc(x.label)+'</div><div class="rs">'+esc(x.sub||'')+'</div></div>'+(x.tentative?'<span class="tag">Idea</span>':icon(x.cat))+'</button>'; });
+  else h+='<div class="empty">Nothing planned yet.</div>';
+  h+='<div class="label">Add to this day</div>'+
+    '<button class="opt" id="dPlan"><span class="oi">'+TYPES.plan.icon.replace(/^/,'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">')+'</svg></span><span><div class="ot">Write a plan</div><div class="os">“Walk the South Bank, then the Tate”</div></span></button>'+
+    (ideas.length?'<button class="opt" id="dIdea"><span class="oi">'+IC.idea+'</span><span><div class="ot">Pick from your ideas</div><div class="os">'+ideas.length+' idea'+(ideas.length===1?'':'s')+' not on a day yet</div></span></button>':'')+
+    '<button class="opt" id="dBook"><span class="oi">'+IC.file+'</span><span><div class="ot">Add a booking</div><div class="os">From an email, PDF or screenshot</div></span></button>';
+  openSheet(h,s=>{
+    s.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(its[+b.dataset.i]));
+    s.querySelector('#dPlan').onclick=()=>editPlan(null,k);
+    const di=s.querySelector('#dIdea'); if(di)di.onclick=()=>pickIdeaFor(k);
+    s.querySelector('#dBook').onclick=()=>openAdd();
+  });
+}
+function openItem(x){
+  if(x.kind==='plan')return editPlan(x.ref);
+  if(x.cat==='hotel'&&D.lodging.includes(x.ref))return openStay(x.ref);
+  openBooking(x.ref);
+}
+function editPlan(d,k){
+  const isNew=!d; d=d||{id:uid(),date:storeDate(k),title:'',plan:'',by:meStamp()};
+  const key=k!=null?k:keyOf(d.date);
+  const h='<div class="sh"><h2>'+(isNew?'Plan for ':'')+esc(key!=null?longDay(key):'a day')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<label class="f">What<input type="text" id="pT" value="'+esc(d.title)+'" placeholder="e.g. Borough Market, then the Tate"></label>'+
+    '<div class="f2"><label class="f">Day<input type="date" id="pD" value="'+(key!=null?keyIso(key):'')+'"></label><label class="f">Time (optional)<input type="time" id="pM" value="'+esc(minToHHMM(timeToMin(d.time)))+'"></label></div>'+
+    '<label class="f">Notes<textarea id="pN" placeholder="Anything to remember">'+esc(d.plan)+'</textarea></label>'+
+    '<button class="btn" id="pS">'+(isNew?'Add to the day':'Save')+'</button>'+(isNew?'':'<button class="btn danger" id="pX">Remove</button>');
+  openSheet(h,s=>{
+    if(isNew)setTimeout(()=>s.querySelector('#pT').focus(),250);
+    s.querySelector('#pS').onclick=()=>{
+      const t=s.querySelector('#pT').value.trim(), n=s.querySelector('#pN').value.trim(), dk=isoKey(s.querySelector('#pD').value), tm=s.querySelector('#pM').value;
+      if(!t&&!n)return toast('Write what you’re planning first');
+      d.title=t; d.plan=n; if(dk!=null)d.date=storeDate(dk); d.time=tm?fmtClock(timeToMin(tm)):'';
+      if(isNew)D.days.push(d);
+      closeSheet(); commit(); toast(isNew?'Added to '+shortDay(dk!=null?dk:key):'Saved');
+    };
+    const x=s.querySelector('#pX'); if(x)x.onclick=()=>{ closeSheet(); removeWithUndo(D.days,d,'Plan'); };
+  });
+}
+
+/* ---- ideas ---- */
+let ideaFilter='';
+function ideaCat(w){ return w.cat||'activity'; }
+function renderIdeas(v){
+  const list=D.wishlist||[];
+  const pencilled=(D.bookings||[]).filter(b=>b.tentative);
+  const cats=[...new Set(list.map(ideaCat))];
+  if(ideaFilter&&!cats.includes(ideaFilter))ideaFilter='';
+  let h='<div class="ideas-tools"><form class="inline-add" id="ideaForm"><input type="text" id="ideaIn" placeholder="Add an idea or paste a link" autocomplete="off" enterkeyhint="done"><button class="pill dark" style="height:46px">Add</button></form>'+
+    '<div class="btns"><button class="pill gold" style="flex:1;height:40px" onclick="suggestIdeas()">'+IC.ask.replace('<svg','<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')+'Suggest ideas</button><button class="pill" style="flex:1;height:40px" onclick="ideaFromScreenshot()">From a screenshot</button></div></div>';
+  if(cats.length>1)h+='<div class="chips"><button aria-pressed="'+(!ideaFilter)+'" data-c="">All · '+list.length+'</button>'+cats.map(c=>'<button aria-pressed="'+(ideaFilter===c)+'" data-c="'+c+'">'+esc((TYPES[c]||TYPES.activity).label)+'</button>').join('')+'</div>';
+  const shown=list.filter(w=>!ideaFilter||ideaCat(w)===ideaFilter);
+  if(!list.length)h+='<div class="empty">Restaurants, sights, shows, anything you might want to do.<br>Add them here, then put them on a day.</div>';
+  shown.forEach(w=>{
+    const url=(w.text||'').match(/https?:\/\/\S+/), label=(w.text||'').replace(/https?:\/\/\S+/,'').trim()||(url?url[0].replace(/^https?:\/\/(www\.)?/,'').split('/')[0]:'Idea');
+    h+='<div class="row" data-w="'+esc(w.id)+'">'+icon(ideaCat(w))+'<div class="rmid"><div class="rt">'+esc(label)+'</div><div class="rs">'+esc([(TYPES[ideaCat(w)]||TYPES.activity).label,w.note].filter(Boolean).join(' · '))+(url?' · <a class="link" href="'+esc(url[0])+'" target="_blank" rel="noopener">link</a>':'')+'</div></div><button class="pill" data-day="'+esc(w.id)+'">Add to a day</button></div>';
+  });
+  if(pencilled.length){
+    h+='<div class="label">On a day</div>';
+    pencilled.forEach(b=>{ const k=keyOf(bookingDate(b)); h+='<button class="row" data-b="'+esc(b.id)+'">'+icon(b.cat)+'<div class="rmid"><div class="rt">'+esc(b.title)+'</div><div class="rs">'+esc(typeOf(b).label)+'</div></div><span class="tag">'+esc(k!=null?shortDay(k):'?')+'</span></button>'; });
+  }
+  v.innerHTML=h;
+  $('#ideaForm').onsubmit=e=>{ e.preventDefault(); const i=$('#ideaIn'); const t=i.value.trim(); if(!t)return;
+    D.wishlist.push({id:uid(),text:t,cat:guessCat(t),note:'',by:meStamp()}); i.value=''; commit(); setTimeout(()=>{ const n=$('#ideaIn'); n&&n.focus(); },30); };
+  v.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{ ideaFilter=b.dataset.c; render(); });
+  v.querySelectorAll('[data-day]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); pickDayFor(D.wishlist.find(w=>w.id===b.dataset.day)); });
+  v.querySelectorAll('[data-w]').forEach(r=>r.onclick=e=>{ if(e.target.closest('a,button'))return; openIdea(D.wishlist.find(w=>w.id===r.dataset.w)); });
+  v.querySelectorAll('[data-b]').forEach(r=>r.onclick=()=>openBooking(D.bookings.find(b=>b.id===r.dataset.b)));
+}
+function guessCat(t){ t=t.toLowerCase();
+  if(/restaurant|dinner|lunch|brunch|breakfast|roast|pub|bistro|trattoria|pizza|sushi|food|eat|market/.test(t))return 'restaurant';
+  if(/coffee|caf[eé]|bakery|bar\b|cocktail|wine/.test(t))return 'coffee';
+  if(/museum|gallery|tower|palace|abbey|cathedral|church|castle|bridge|tour|sight/.test(t))return 'museum';
+  if(/show|theatre|theater|concert|match|game|ticket|opera|musical|west end/.test(t))return 'event';
+  if(/spa|massage|sauna|hammam/.test(t))return 'spa';
+  if(/shop|boutique|store/.test(t))return 'shopping';
+  return 'activity'; }
+function tripDays(){ const sp=span(); if(!sp)return []; const out=[]; for(let k=sp.start;k<=sp.end;k=normDay(k+DAY*1.5))out.push(k); return out; }
+function pickDayFor(w){
+  if(!w)return;
+  const days=tripDays();
+  if(!days.length){ toast('Set the trip dates first'); return openTripEdit(); }
+  const t=today0();
+  let h='<div class="sh"><h2>Which day?</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><div class="note">'+esc(w.text)+'</div>';
+  const byDay={}; dayItems().forEach(x=>(byDay[x.key]=byDay[x.key]||[]).push(x));
+  days.forEach(k=>{ const d=new Date(k), its=byDay[k]||[]; h+='<button class="row'+(k<t?' past':'')+'" data-k="'+k+'"><div class="dnum"><div class="w">'+DOW[d.getDay()]+'</div><div class="n">'+d.getDate()+'</div></div><div class="rmid"><div class="rt">'+esc(its.length?its[0].label:'Open day')+'</div><div class="rs">'+esc(its.length>1?'+'+(its.length-1)+' more':'')+'</div></div></button>'; });
+  openSheet(h,s=>s.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ ideaToDay(w,+b.dataset.k); }));
+}
+function pickIdeaFor(k){
+  const list=D.wishlist||[];
+  let h='<div class="sh"><h2>Ideas for '+esc(longDay(k))+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+  list.forEach(w=>{ h+='<button class="row" data-w="'+esc(w.id)+'">'+icon(ideaCat(w))+'<div class="rmid"><div class="rt">'+esc(w.text)+'</div><div class="rs">'+esc((TYPES[ideaCat(w)]||TYPES.activity).label)+'</div></div><span class="pill">Add</span></button>'; });
+  openSheet(h,s=>s.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>ideaToDay(list.find(w=>w.id===b.dataset.w),k)));
+}
+// an idea on a day is a pencilled-in booking (same as the classic app), and leaves the ideas list
+function ideaToDay(w,k){
+  const lbl=storeDate(k);
+  D.bookings.push({id:uid(),kind:(TYPES[ideaCat(w)]||TYPES.activity).label,cat:ideaCat(w),title:w.text,date:lbl,when:lbl,time:'',details:w.note||'',tentative:true,by:w.by||meStamp(),ideaId:w.id});
+  D.wishlist=D.wishlist.filter(x=>x.id!==w.id);
+  closeSheet(); commit(); toast('Pencilled in for '+shortDay(k));
+}
+function openIdea(w){
+  if(!w)return;
+  const h='<div class="sh"><h2>Idea</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<label class="f">Idea<input type="text" id="iT" value="'+esc(w.text)+'"></label>'+
+    '<label class="f">Kind<select id="iC">'+['restaurant','coffee','museum','event','activity','shopping','spa'].map(c=>'<option value="'+c+'"'+(ideaCat(w)===c?' selected':'')+'>'+TYPES[c].label+'</option>').join('')+'</select></label>'+
+    '<label class="f">Notes<textarea id="iN" placeholder="Why, where, who recommended it">'+esc(w.note||'')+'</textarea></label>'+
+    '<button class="btn gold" id="iD">Add to a day</button><button class="btn" id="iS">Save</button><button class="btn danger" id="iX">Remove idea</button>';
+  openSheet(h,s=>{
+    const keep=()=>{ w.text=s.querySelector('#iT').value.trim()||w.text; w.cat=s.querySelector('#iC').value; w.note=s.querySelector('#iN').value.trim(); };
+    s.querySelector('#iS').onclick=()=>{ keep(); closeSheet(); commit(); };
+    s.querySelector('#iD').onclick=()=>{ keep(); save(); pickDayFor(w); };
+    s.querySelector('#iX').onclick=()=>{ closeSheet(); removeWithUndo(D.wishlist,w,'Idea'); };
+  });
+}
+
+/* ---- bookings ---- */
+function renderBookings(v){
+  const t=today0();
+  const sts=stays().sort((a,b)=>a.ci-b.ci);
+  const bks=(D.bookings||[]).filter(b=>!b.tentative&&!isStayDup(b)).map(b=>({b,k:keyOf(b.cat==='hotel'?(b.checkIn||bookingDate(b)):bookingDate(b)),m:timeToMin(bookingTime(b))})).sort((a,b)=>(a.k==null?1e15:a.k)-(b.k==null?1e15:b.k)||a.m-b.m);
+  const flights=bks.filter(x=>x.b.cat==='flight'), other=bks.filter(x=>x.b.cat!=='flight');
+  let h='';
+  if(!sts.length&&!bks.length){ v.innerHTML=inboxBanner()+'<div class="empty">No bookings yet.<br>Tap <b>+</b> to add one from an email, a PDF or a screenshot.</div>'; return; }
+  h+=inboxBanner();
+  const row=(attr,cat,title,sub,k,past)=>'<button class="row'+(past?' past':'')+'" '+attr+'>'+icon(cat)+'<div class="rmid"><div class="rt">'+esc(title)+'</div><div class="rs">'+esc(sub)+'</div></div>'+(k!=null?'<span class="tag">'+esc(shortDay(k))+'</span>':'')+'</button>';
+  if(flights.length){ h+='<div class="label">Flights</div>'; flights.forEach(({b,k,m})=>{ h+=row('data-b="'+esc(b.id)+'"','flight',bookingLabel(b),[(b.fromCode||cityOf(b.fromCity))&&(b.fromCode||cityOf(b.fromCity))+' → '+(b.toCode||cityOf(b.toCity)),fmtClock(m),b.confirmation&&'Conf '+b.confirmation].filter(Boolean).join(' · '),k,k!=null&&k<t); }); }
+  if(sts.length){ h+='<div class="label">Stays</div>'; sts.forEach(s=>{ const n=Math.round((s.co-s.ci)/DAY); h+=row('data-l="'+esc(s.L.id)+'"','hotel',s.L.name||'Stay',[n+' night'+(n===1?'':'s'),cityOf(s.L.address)].filter(Boolean).join(' · '),s.ci,s.co<t); }); }
+  if(other.length){ h+='<div class="label">Everything else</div>'; other.forEach(({b,k,m})=>{ h+=row('data-b="'+esc(b.id)+'"',b.cat||'booking',bookingLabel(b),[typeOf(b).label,fmtClock(m),b.confirmation&&'Conf '+b.confirmation].filter(Boolean).join(' · '),k,k!=null&&k<t); }); }
+  v.innerHTML=h;
+  v.querySelectorAll('[data-b]').forEach(r=>r.onclick=()=>openBooking(D.bookings.find(b=>b.id===r.dataset.b)));
+  v.querySelectorAll('[data-l]').forEach(r=>r.onclick=()=>openStay(D.lodging.find(L=>L.id===r.dataset.l)));
+}
+const FIELD_LABELS={flightNo:'Flight',confirmation:'Confirmation',fromCode:'From',toCode:'To',fromCity:'From city',toCity:'To city',depDate:'Departs',depTime:'Departure time',arrDate:'Arrives',arrTime:'Arrival time',
+  fromTerminal:'Terminal',toTerminal:'Arrival terminal',seats:'Seats',cabin:'Cabin',aircraft:'Aircraft',duration:'Duration',title:'Name',date:'Date',time:'Time',when:'When',checkIn:'Check in',checkOut:'Check out',
+  address:'Address',phone:'Phone',party:'Party',room:'Room',roomType:'Room',details:'Details',name:'Name'};
+function kvHTML(obj,keys){
+  const rows=keys.filter(k=>obj[k]&&(''+obj[k]).trim()).map(k=>{
+    const v=''+obj[k]; let val=esc(v);
+    if(k==='phone')val='<a href="tel:'+esc(v.replace(/[^\d+]/g,''))+'">'+esc(v)+'</a>';
+    else if(k==='address')val='<a href="'+mapsUrl(v)+'" target="_blank" rel="noopener">'+esc(v)+'</a>';
+    else if(k==='confirmation')val='<span class="copy" data-copy="'+esc(v)+'">'+esc(v)+'</span>';
+    return '<div><span class="k">'+esc(FIELD_LABELS[k]||k)+'</span><span class="v'+(k==='confirmation'?' copy':'')+'"'+(k==='confirmation'?' data-copy="'+esc(v)+'"':'')+'>'+val+'</span></div>';
+  });
+  return rows.length?'<div class="kv">'+rows.join('')+'</div>':'';
+}
+const mapsUrl=q=>'https://maps.apple.com/?q='+encodeURIComponent(q);
+function bindCopy(s){ s.querySelectorAll('[data-copy]').forEach(e=>e.onclick=ev=>{ ev.preventDefault(); ev.stopPropagation(); navigator.clipboard&&navigator.clipboard.writeText(e.dataset.copy).then(()=>toast('Copied '+e.dataset.copy),()=>{}); }); }
+function emailLink(o){ return o&&o.email&&o.email.threadId?'https://mail.google.com/mail/u/0/#all/'+encodeURIComponent(o.email.threadId):''; }
+function openBooking(b){
+  if(!b)return;
+  const k=keyOf(bookingDate(b));
+  const keys=b.cat==='flight'?['flightNo','confirmation','depDate','depTime','fromCode','fromCity','fromTerminal','arrDate','arrTime','toCode','toCity','toTerminal','seats','cabin','duration','aircraft','phone','details']
+    :['confirmation','date','time','checkIn','checkOut','address','phone','party','seats','details'];
+  const shown=Object.assign({},b); if(b.cat!=='flight'&&!b.date)shown.date=b.when;
+  const link=emailLink(b);
+  const h='<div class="sh"><h2>'+esc(bookingLabel(b))+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="note">'+esc(typeOf(b).label)+(k!=null?' · '+esc(longDay(k)):'')+(b.tentative?' · <b>pencilled in</b>':'')+'</div>'+
+    kvHTML(shown,keys)+
+    '<div class="btns">'+((b.address||b.title)&&b.cat!=='flight'?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+mapsUrl(b.address||b.title)+'" target="_blank" rel="noopener">Directions</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
+    (b.tentative?'<button class="btn gold" id="bC">It’s booked</button><button class="btn ghost" id="bI">Back to ideas</button>':'')+
+    '<button class="btn ghost" id="bE">Edit</button><button class="btn danger" id="bX">Delete</button>';
+  openSheet(h,s=>{
+    bindCopy(s);
+    s.querySelector('#bE').onclick=()=>editBooking(b);
+    s.querySelector('#bX').onclick=()=>{ closeSheet(); removeWithUndo(D.bookings,b,bookingLabel(b)); };
+    const c=s.querySelector('#bC'); if(c)c.onclick=()=>{ b.tentative=false; closeSheet(); commit(); toast('Marked as booked'); };
+    const i=s.querySelector('#bI'); if(i)i.onclick=()=>{ D.wishlist.push({id:b.ideaId||uid(),text:b.title,cat:b.cat,note:b.details||'',by:b.by}); D.bookings=D.bookings.filter(x=>x!==b); closeSheet(); commit(); toast('Moved back to ideas'); };
+  });
+}
+function editBooking(b){
+  const flight=b.cat==='flight';
+  const dateK=keyOf(bookingDate(b)), arrK=flight&&b.arrDate?keyOf(b.arrDate):null;
+  const tx=(id,lbl,val,ph)=>'<label class="f">'+lbl+'<input type="text" id="'+id+'" value="'+esc(val||'')+'" placeholder="'+esc(ph||'')+'"></label>';
+  let h='<div class="sh"><h2>Edit</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+  if(flight)h+='<div class="f2">'+tx('eFn','Flight',b.flightNo,'DL16')+tx('eCf','Confirmation',b.confirmation)+'</div>'+
+    '<div class="f2">'+tx('eFc','From',b.fromCode,'DTW')+tx('eTc','To',b.toCode,'LHR')+'</div>'+
+    '<div class="f2"><label class="f">Departs<input type="date" id="eD" value="'+(dateK!=null?keyIso(dateK):'')+'"></label><label class="f">Time<input type="time" id="eT" value="'+minToHHMM(timeToMin(b.depTime))+'"></label></div>'+
+    '<div class="f2"><label class="f">Arrives<input type="date" id="eAD" value="'+(arrK!=null?keyIso(arrK):'')+'"></label><label class="f">Time<input type="time" id="eAT" value="'+minToHHMM(timeToMin(b.arrTime))+'"></label></div>'+
+    '<div class="f2">'+tx('eTerm','Terminal',b.fromTerminal)+tx('eSeat','Seats',b.seats)+'</div>'+tx('eTo','Arrival city',b.toCity);
+  else h+=tx('eTi','Name',b.title)+
+    '<div class="f2"><label class="f">Date<input type="date" id="eD" value="'+(dateK!=null?keyIso(dateK):'')+'"></label><label class="f">Time<input type="time" id="eT" value="'+minToHHMM(timeToMin(bookingTime(b)))+'"></label></div>'+
+    tx('eCf','Confirmation',b.confirmation)+tx('eAd','Address',b.address)+
+    '<label class="f">Kind<select id="eK">'+['restaurant','coffee','museum','event','activity','train','car','shopping','spa','hotel','booking'].map(c=>'<option value="'+c+'"'+((b.cat||'booking')===c?' selected':'')+'>'+TYPES[c].label+'</option>').join('')+'</select></label>';
+  h+='<label class="f">Details<textarea id="eDt">'+esc(b.details||'')+'</textarea></label><button class="btn" id="eS">Save</button>';
+  openSheet(h,s=>{
+    const val=id=>{ const e=s.querySelector('#'+id); return e?e.value.trim():undefined; };
+    s.querySelector('#eS').onclick=()=>{
+      const dk=isoKey(val('eD')), tm=val('eT');
+      if(flight){
+        Object.assign(b,{flightNo:val('eFn'),confirmation:val('eCf'),fromCode:val('eFc').toUpperCase(),toCode:val('eTc').toUpperCase(),fromTerminal:val('eTerm'),seats:val('eSeat'),toCity:val('eTo')});
+        if(dk!=null)b.depDate=storeDate(dk); b.depTime=tm?fmtClock(timeToMin(tm)):'';
+        const ak=isoKey(val('eAD')); b.arrDate=ak!=null&&ak!==dk?storeDate(ak):''; const at=val('eAT'); b.arrTime=at?fmtClock(timeToMin(at)):'';
+      }else{
+        b.title=val('eTi'); b.confirmation=val('eCf'); b.address=val('eAd'); b.cat=val('eK'); b.kind=typeOf(b).label;
+        if(dk!=null){ b.date=storeDate(dk); b.when=b.date; } b.time=tm?fmtClock(timeToMin(tm)):'';
+      }
+      b.details=val('eDt'); closeSheet(); commit(); toast('Saved');
+    };
+  });
+}
+function openStay(L){
+  if(!L)return;
+  const hb=hotelBookingFor(L)||{};
+  const shown=Object.assign({},L); ['confirmation','address','phone'].forEach(k=>{ if(!shown[k]&&hb[k])shown[k]=hb[k]; }); if(!shown.details&&hb.details)shown.details=hb.details;
+  const link=emailLink(L)||emailLink(hb);
+  const ci=keyOf(L.checkIn), co=keyOf(L.checkOut);
+  const h='<div class="sh"><h2>'+esc(L.name||'Stay')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    kvHTML(shown,['checkIn','checkOut','confirmation','address','phone','roomType','room','details'])+
+    '<div class="btns">'+(shown.address||L.name?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+mapsUrl(shown.address||L.name)+'" target="_blank" rel="noopener">Directions</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
+    '<div class="label">Edit</div><label class="f">Name<input type="text" id="sN" value="'+esc(L.name||'')+'"></label>'+
+    '<div class="f2"><label class="f">Check in<input type="date" id="sI" value="'+(ci!=null?keyIso(ci):'')+'"></label><label class="f">Check out<input type="date" id="sO" value="'+(co!=null?keyIso(co):'')+'"></label></div>'+
+    '<label class="f">Address<input type="text" id="sA" value="'+esc(shown.address||'')+'"></label><label class="f">Confirmation<input type="text" id="sC" value="'+esc(shown.confirmation||'')+'"></label>'+
+    '<button class="btn" id="sS">Save</button><button class="btn danger" id="sX">Delete stay</button>';
+  openSheet(h,s=>{
+    bindCopy(s);
+    s.querySelector('#sS').onclick=()=>{
+      const oldName=L.name; L.name=s.querySelector('#sN').value.trim()||L.name;
+      const i=isoKey(s.querySelector('#sI').value), o=isoKey(s.querySelector('#sO').value);
+      if(i!=null)L.checkIn=storeDate(i); if(o!=null)L.checkOut=storeDate(o);
+      L.address=s.querySelector('#sA').value.trim(); L.confirmation=s.querySelector('#sC').value.trim();
+      if(hb.id){ hb.title=L.name; hb.address=L.address; hb.confirmation=L.confirmation; hb.when=[L.checkIn,L.checkOut].filter(Boolean).join(' → '); }
+      void oldName; closeSheet(); commit(); toast('Saved');
+    };
+    s.querySelector('#sX').onclick=()=>{ closeSheet(); if(hb.id)D.bookings=D.bookings.filter(x=>x!==hb); removeWithUndo(D.lodging,L,L.name||'Stay'); };
+  });
+}
+
+/* ---- next up (during the trip) ---- */
+function itemTime(x){ return x.key+(x.min<9000?x.min:0)*60000; }
+function renderNext(v){
+  const now=Date.now(), t=today0();
+  const all=dayItems();
+  // the next thing with a time (or today's untimed things), skipping what's already happened
+  const up=all.filter(x=>x.key>t||(x.key===t&&(x.min>=9000||itemTime(x)>=now-30*60000)));
+  const next=up[0];
+  let h='';
+  const stay=stayOn(t);
+  if(next){
+    const b=next.ref, isB=next.kind==='booking'||next.kind==='arrive';
+    const when=next.min<9000?itemTime(next)-now:null;
+    let tiles=[];
+    if(next.cat==='flight'&&isB){
+      tiles=[['Confirmation',b.confirmation,true],['Seats',b.seats],['Terminal',next.kind==='arrive'?b.toTerminal:b.fromTerminal],next.kind==='arrive'?['From',b.fromCode||cityOf(b.fromCity)]:['Lands',[b.arrDate&&keyOf(b.arrDate)!==next.key?shortDay(keyOf(b.arrDate)):'',b.arrTime].filter(Boolean).join(' ')]];
+    }else if(next.cat==='hotel'){
+      const L=next.ref, hb=D.lodging.includes(L)?(hotelBookingFor(L)||{}):{};
+      tiles=[['Confirmation',L.confirmation||hb.confirmation,true],['Nights',L.checkOut?Math.round((keyOf(L.checkOut)-keyOf(L.checkIn))/DAY):''],['Phone',L.phone||hb.phone]];
+    }else if(b){
+      tiles=[['Confirmation',b.confirmation,true],['Time',next.min<9000?fmtClock(next.min):''],['Party',b.party],['Seats',b.seats]];
+    }
+    tiles=tiles.filter(x=>x[1]);
+    const addr=b&&(b.address||(next.cat==='hotel'?(hotelBookingFor(b)||{}).address:''));
+    const link=emailLink(b)||(next.cat==='hotel'?emailLink(hotelBookingFor(b)):'');
+    const sub=next.cat==='flight'&&b?[(next.key===t?'Today':longDay(next.key))+' '+fmtClock(next.kind==='arrive'?timeToMin(b.arrTime):next.min),(b.fromCode||cityOf(b.fromCity))&&((b.fromCode||cityOf(b.fromCity))+' → '+(b.toCode||cityOf(b.toCity)))].filter(Boolean).join(' · ')
+      :[(next.key===t?'Today':longDay(next.key)),next.min<9000?fmtClock(next.min):'',next.sub].filter(Boolean).join(' · ');
+    h+='<div class="next"><div class="nh"><span class="nk">Next · '+esc((TYPES[next.cat]||TYPES.booking).label)+'</span>'+(when!=null&&when>-30*60000?'<span class="chip">'+esc(when<0?'now':untilText(when))+'</span>':'')+'</div>'+
+      '<div><div class="nt">'+esc(next.kind==='booking'&&next.cat==='flight'?bookingLabel(b):next.label)+'</div><div class="ns">'+esc(sub)+'</div></div>'+
+      (tiles.length?'<div class="tiles">'+tiles.map(x=>'<div class="tile"'+(x[2]?' data-copy="'+esc(x[1])+'"':'')+'><div class="tl">'+esc(x[0])+'</div><div class="tv">'+esc(x[1])+'</div></div>').join('')+'</div>':'')+
+      '<div class="btns">'+(next.cat!=='flight'&&(addr||next.label)?'<a class="pill gold" style="display:grid;place-items:center;text-decoration:none;height:42px;flex:1" href="'+mapsUrl(addr||next.label.replace(/^Check (in|out) · /,''))+'" target="_blank" rel="noopener">Directions</a>':'')+
+      (link?'<a class="pill ghost" style="display:grid;place-items:center;text-decoration:none;height:42px;flex:1" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+
+      '<button class="pill ghost" id="nD">Details</button></div></div>';
+  }else{
+    h+='<div class="empty">Nothing else booked. Enjoy it.</div>';
+  }
+  if(stay)h+='<button class="row" id="nStay">'+icon('hotel')+'<div class="rmid"><div class="rt">Tonight: '+esc(stay.L.name||'your stay')+'</div><div class="rs">'+esc(stay.L.address||'Tap for the address')+'</div></div></button>';
+  const rest=up.filter(x=>x!==next);
+  const later=rest.filter(x=>x.key===t), tom=rest.filter(x=>x.key===t+DAY||x.key===normDay(t+DAY*1.5));
+  const list=(lbl,arr)=>{ if(!arr.length)return ''; let s='<div class="label">'+lbl+'</div>'; arr.forEach(x=>{ s+='<button class="row" data-x="'+all.indexOf(x)+'"><span class="time">'+esc(x.min<9000?fmtClock(x.min):'')+'</span><div class="rmid"><div class="rt">'+esc(x.label)+'</div><div class="rs">'+esc(x.sub||'')+'</div></div>'+(x.tentative?'<span class="tag">Idea</span>':icon(x.cat))+'</button>'; }); return s; };
+  h+=list('Later today',later);
+  const tk=normDay(t+DAY*1.5);
+  h+=list('Tomorrow · '+longDay(tk),tom);
+  if(!later.length&&!tom.length&&next)h+='<div class="note" style="text-align:center">Tomorrow is open. <a href="#" id="nPlan">Plan something</a></div>';
+  v.innerHTML=h;
+  bindCopy(v);
+  const nd=$('#nD'); if(nd)nd.onclick=()=>openItem(next);
+  const ns=$('#nStay'); if(ns)ns.onclick=()=>openStay(stay.L);
+  const np=$('#nPlan'); if(np)np.onclick=e=>{ e.preventDefault(); openDay(tk); };
+  v.querySelectorAll('[data-x]').forEach(r=>r.onclick=()=>openItem(all[+r.dataset.x]));
+}
+
+/* ---------------- sheets, toasts, undo ---------------- */
+let sheetEl=null;
+function openSheet(html,bind){
+  closeSheet(true);
+  const bg=document.createElement('div'); bg.className='sheet-bg';
+  bg.innerHTML='<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>'+html+'</div>';
+  bg.onclick=e=>{ if(e.target===bg)closeSheet(); };
+  document.body.appendChild(bg); sheetEl=bg; document.body.style.overflow='hidden';
+  requestAnimationFrame(()=>bg.classList.add('show'));
+  if(bind)bind(bg.querySelector('.sheet'));
+  return bg.querySelector('.sheet');
+}
+function closeSheet(instant){
+  if(!sheetEl)return; const el=sheetEl; sheetEl=null; document.body.style.overflow='';
+  if(instant){ el.remove(); return; }
+  el.classList.remove('show'); setTimeout(()=>el.remove(),200);
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeSheet(); });
+let toastT=0;
+function toast(msg,action,fn){
+  let t=$('.toast'); if(t)t.remove();
+  t=document.createElement('div'); t.className='toast'; t.setAttribute('role','status');
+  t.innerHTML='<span>'+esc(msg)+'</span>'+(action?'<button>'+esc(action)+'</button>':'');
+  if(action)t.querySelector('button').onclick=()=>{ t.remove(); fn(); };
+  document.body.appendChild(t); clearTimeout(toastT); toastT=setTimeout(()=>t.remove(),action?5000:2600);
+}
+function removeWithUndo(arr,item,label){
+  const i=arr.indexOf(item); if(i<0)return; arr.splice(i,1); commit();
+  toast((label||'Item')+' removed','Undo',()=>{ arr.splice(Math.min(i,arr.length),0,item); commit(); });
+}
+
+/* ---------------- trip menu ---------------- */
+function openTripMenu(){
+  const R=fbRemote[D.id];
+  const h='<div class="sh"><h2>'+esc(D.name||'Trip')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<button class="opt" id="mE"><span class="oi">'+IC.cal+'</span><span><div class="ot">Name and dates</div><div class="os">'+esc(spanLabel(span())||'Not set')+'</div></span></button>'+
+    '<button class="opt" id="mS"><span class="oi">'+SVG('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M17 11v6m-3-3h6"/>')+'</span><span><div class="ot">Share</div><div class="os">'+esc(R?R.memberEmails.join(', '):(cloudOn()?'Saving to your account…':'Sign in to share'))+'</div></span></button>'+
+    '<button class="btn danger" id="mX">Delete trip</button>';
+  openSheet(h,s=>{
+    s.querySelector('#mE').onclick=openTripEdit;
+    s.querySelector('#mS').onclick=openShare;
+    s.querySelector('#mX').onclick=async()=>{
+      const R2=fbRemote[D.id], mine=!R2||(fbUser&&R2.owner===fbUser.uid);
+      if(!confirm(mine?'Delete “'+(D.name||'this trip')+'” for everyone it’s shared with?':'Leave “'+(D.name||'this trip')+'”? It stays on the other phones.'))return;
+      const id=D.id; STORE.trips=STORE.trips.filter(t=>t.id!==id); D=null; closeSheet(); persist(); render(); toast('Trip removed');
+    };
+  });
+}
+function openTripEdit(newTrip){
+  const T=newTrip||D, sp=span(T);
+  const h='<div class="sh"><h2>'+(newTrip?'New trip':'Name and dates')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<label class="f">Trip name<input type="text" id="tN" value="'+esc(T.name||'')+'" placeholder="e.g. Europe Trip"></label>'+
+    '<div class="f2"><label class="f">First day<input type="date" id="tS" value="'+(T.start||(sp?keyIso(sp.start):''))+'"></label><label class="f">Last day<input type="date" id="tE" value="'+(T.end||(sp?keyIso(sp.end):''))+'"></label></div>'+
+    '<div class="note">Bookings outside these dates still show; the trip grows to fit them.</div>'+
+    '<button class="btn" id="tOk">'+(newTrip?'Create trip':'Save')+'</button>';
+  openSheet(h,s=>{
+    if(newTrip)setTimeout(()=>s.querySelector('#tN').focus(),250);
+    s.querySelector('#tOk').onclick=()=>{
+      const n=s.querySelector('#tN').value.trim(), a=s.querySelector('#tS').value, b=s.querySelector('#tE').value;
+      if(!n){ toast('Give the trip a name'); return; }
+      T.name=n; T.start=a||''; T.end=(b&&(!a||b>=a))?b:(a||'');
+      if(a){ T.anchor=isoKey(a); T.anchorV=2; }
+      const s2=span(T); if(s2&&!T.datesManual)T.dates=spanLabel(s2).split(' · ')[0];
+      if(newTrip){ STORE.trips.push(T); closeSheet(); persist(); openTrip(T.id); }
+      else{ closeSheet(); commit(); }
+    };
+  });
+}
+function openShare(){
+  if(!cloudOn()){ closeSheet(); return openYou(); }
+  const R=fbRemote[D.id];
+  const people=R?R.memberEmails:[myEmail()];
+  const h='<div class="sh"><h2>Share this trip</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="kv">'+people.map(e=>'<div><span class="v" style="text-align:left">'+esc(e)+(e===myEmail()?' (you)':'')+'</span>'+(e!==myEmail()&&R&&R.owner===fbUser.uid?'<button class="pill" data-rm="'+esc(e)+'">Remove</button>':'')+'</div>').join('')+'</div>'+
+    '<label class="f">Add someone by the email they sign in with<input type="email" id="shE" placeholder="name@example.com" autocapitalize="off"></label><button class="btn" id="shA">Share</button>'+
+    '<div class="note">They’ll see it in Ace Travel (either version) once they sign in with that email.</div>';
+  openSheet(h,s=>{
+    s.querySelector('#shA').onclick=async()=>{
+      const e=s.querySelector('#shE').value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(e))return toast('That email doesn’t look right');
+      try{ await cloudPush(); await fbDb.collection('trips').doc(D.id).update({memberEmails:firebase.firestore.FieldValue.arrayUnion(e)}); toast('Shared with '+e); setTimeout(openShare,600); }
+      catch(err){ toast('Couldn’t share: '+(err.message||err)); }
+    };
+    s.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{ try{ await fbDb.collection('trips').doc(D.id).update({memberEmails:firebase.firestore.FieldValue.arrayRemove(b.dataset.rm)}); setTimeout(openShare,600); }catch(err){ toast('Couldn’t remove: '+(err.message||err)); } });
+  });
+}
+
+/* ---------------- + : add anything ---------------- */
+function openAdd(){
+  if(!D){ return openTripEdit(fresh('')); }
+  const h='<div class="sh"><h2>Add to '+esc(D.name||'this trip')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<button class="opt" id="aG"><span class="oi">'+IC.mail+'</span><span><div class="ot">From Gmail</div><div class="os">'+(inboxUrl()?'Confirmations and forwarded emails':'Set up once, then bookings show up here')+'</div></span></button>'+
+    '<button class="opt" id="aF"><span class="oi">'+IC.file+'</span><span><div class="ot">PDF, ticket or screenshot</div><div class="os">Boarding passes, hotel PDFs, photos of tickets</div></span></button>'+
+    '<button class="opt" id="aP"><span class="oi">'+IC.paste+'</span><span><div class="ot">Paste a confirmation</div><div class="os">Copy the text of an email and paste it</div></span></button>'+
+    '<button class="opt" id="aI"><span class="oi">'+IC.idea+'</span><span><div class="ot">An idea</div><div class="os">Somewhere you might go</div></span></button>'+
+    '<button class="opt" id="aD"><span class="oi">'+IC.cal+'</span><span><div class="ot">A plan for a day</div><div class="os">Write what you’ll do</div></span></button>'+
+    '<button class="opt" id="aT"><span class="oi">'+SVG('<path d="M12 5v14M5 12h14"/>')+'</span><span><div class="ot">A new trip</div><div class="os">Start planning somewhere else</div></span></button>';
+  openSheet(h,s=>{
+    s.querySelector('#aG').onclick=()=>inboxUrl()?openInbox():openInboxSetup();
+    s.querySelector('#aF').onclick=()=>{ if(!needKey())return; closeSheet(); const f=$('#fileIn'); f.onchange=()=>importFiles([...f.files]).finally(()=>{ f.value=''; }); f.click(); };
+    s.querySelector('#aP').onclick=openPaste;
+    s.querySelector('#aI').onclick=()=>{ closeSheet(); setView('ideas'); setTimeout(()=>{ const i=$('#ideaIn'); i&&i.focus(); },60); };
+    s.querySelector('#aD').onclick=()=>{ const days=tripDays(); if(!days.length){ return openTripEdit(); } const t=today0(); editPlan(null,days.find(k=>k>=t)||days[0]); };
+    s.querySelector('#aT').onclick=()=>openTripEdit(fresh(''));
+  });
+}
+function needKey(){
+  if(getKey())return true;
+  openSheet('<div class="sh"><h2>Add your Claude key first</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><div class="note">Reading emails, PDFs and screenshots, suggestions and Ask all use Claude. Paste your Anthropic API key once on this phone.</div>'+keyFieldHTML()+'<button class="btn" onclick="closeSheet()">Done</button>',bindKeyField);
+  return false;
+}
+function openPaste(){
+  if(!needKey())return;
+  openSheet('<div class="sh"><h2>Paste a confirmation</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><textarea id="pTx" style="min-height:200px" placeholder="Paste the email text here"></textarea><button class="btn" id="pGo">Read it</button>',s=>{
+    setTimeout(()=>s.querySelector('#pTx').focus(),250);
+    s.querySelector('#pGo').onclick=()=>{ const t=s.querySelector('#pTx').value.trim(); if(!t)return; readAndReview([{type:'text',text:t}],null); };
+  });
+}
+async function toB64(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res((''+r.result).split(',')[1]); r.onerror=rej; r.readAsDataURL(file); }); }
+function fileBlock(name,type,b64){
+  if(type==='application/pdf'||/\.pdf$/i.test(name||''))return {type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}};
+  return {type:'image',source:{type:'base64',media_type:type||'image/jpeg',data:b64}};
+}
+async function importFiles(files){
+  if(!files.length)return;
+  const blocks=[]; for(const f of files)blocks.push(fileBlock(f.name,f.type,await toB64(f)));
+  readAndReview(blocks,null);
+}
+
+/* ---- reading bookings with Claude ---- */
+const PARSE_PROMPT=`Read this travel content — a booking confirmation, ticket, reservation, itinerary or address, given as an image, a PDF or text — and list every distinct item in it: each flight leg, each hotel stay, each reservation or ticket. A round trip is two flights; a confirmation email with a flight and a hotel is two items. If it is a forwarded email, read the forwarded booking. If it is not a booking at all (a newsletter, an ad, a receipt for something that isn't travel), return no items.
+
+Fill only what the content shows and use "" for anything absent. Write dates like "Fri, 25 Dec 2026" (include the year if you can tell it) and times like "7:15pm".
+- type "flight": flight legs. If arrival is a later day than departure, fill arrDate, otherwise leave it "". Seats shown as "--" are unassigned: use "". destCity is a short arrival-city name, e.g. "London".
+- type "booking": anything else booked. Pick cat by what it is: a match/concert/show/game ticket = event; a table booking = restaurant; a massage or treatment = spa; a rental car = car; a rail or coach ticket = train; a gallery, tour or exhibit = museum; a café = coffee; a store = shopping; anything else = activity; a place to stay = hotel. For hotels always fill checkIn and checkOut (dates) and put check-in time in "when" if shown. For everything else put the date in "when" and the start time in "time". title is a short label, e.g. "Montcalm Royal", "Dinner at Dishoom", "Hamilton". details holds anything else useful, newline-separated.`;
+const PARSE_FIELDS=['flightNo','confirmation','fromCode','fromCity','toCode','toCity','depDate','depTime','arrDate','arrTime','fromTerminal','toTerminal','seats','cabin','duration','destCity','title','when','time','checkIn','checkOut','room','address','phone','party','details'];
+const PARSE_SCHEMA={type:'object',additionalProperties:false,required:['items'],properties:{items:{type:'array',items:{type:'object',additionalProperties:false,required:['type','cat'].concat(PARSE_FIELDS),
+  properties:Object.assign({type:{type:'string',enum:['flight','booking']},cat:{type:'string',enum:['','hotel','restaurant','event','spa','car','train','museum','coffee','shopping','activity']}},Object.fromEntries(PARSE_FIELDS.map(k=>[k,{type:'string'}])))}}}};
+const CLAUDE_MODEL='claude-opus-5-5';
+async function claude(body){
+  let r;
+  try{
+    r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':getKey(),'anthropic-version':'2023-06-01',
+      'anthropic-beta':'server-side-fallback-2026-07-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify(Object.assign({model:CLAUDE_MODEL,max_tokens:16000,fallbacks:'default'},body))});
+  }catch(e){ throw new Error(navigator.onLine?'Couldn’t reach Claude':'You’re offline'); }
+  if(!r.ok){ let m='HTTP '+r.status; try{ const e=await r.json(); if(e.error&&e.error.message)m=e.error.message; }catch(_){}
+    if(r.status===401)m='Your Claude key was rejected. Check it on the You page.'; throw new Error(m); }
+  return r.json();
+}
+async function claudeJSON(content,schema){
+  const res=await claude({output_config:{effort:'low',format:{type:'json_schema',schema}},messages:[{role:'user',content}]});
+  if(res.stop_reason==='refusal')throw new Error('Claude declined to read this');
+  const txt=(res.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+  try{ return JSON.parse(txt); }catch(e){ throw new Error('Got a reply but couldn’t read it'); }
+}
+async function readAndReview(blocks,email){
+  const s=openSheet('<div class="sh"><h2>Reading…</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><div class="note"><span class="spin"></span>Claude is pulling out the details. This takes a few seconds.</div>');
+  let items;
+  try{ const r=await claudeJSON(blocks.concat([{type:'text',text:PARSE_PROMPT}]),PARSE_SCHEMA); items=(r.items||[]).filter(x=>x&&x.type); }
+  catch(e){ if(sheetEl&&sheetEl.contains(s))s.querySelector('.note').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; return; }
+  if(!sheetEl||!sheetEl.contains(s))return;   // closed while reading
+  if(!items.length){ s.querySelector('h2').textContent='Nothing to add'; s.querySelector('.note').textContent='That doesn’t look like a booking.'; if(email)markInbox(email.id,'skip'); return; }
+  reviewItems(items,email);
+}
+function itemSummary(r){
+  if(r.type==='flight')return {cat:'flight',t:(r.flightNo?r.flightNo+' ':'Flight ')+'to '+(r.destCity||cityOf(r.toCity)||r.toCode||'?'),s:[r.depDate,r.depTime,(r.fromCode||r.fromCity)&&((r.fromCode||cityOf(r.fromCity))+' → '+(r.toCode||cityOf(r.toCity)))].filter(Boolean).join(' · ')};
+  if(r.cat==='hotel')return {cat:'hotel',t:r.title||'Hotel',s:[r.checkIn,r.checkOut].filter(Boolean).join(' → ')};
+  return {cat:r.cat||'booking',t:r.title||'Booking',s:[r.when,r.time].filter(Boolean).join(' · ')};
+}
+function reviewItems(items,email){
+  let h='<div class="sh"><h2>Found '+items.length+' booking'+(items.length===1?'':'s')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+  items.forEach((r,i)=>{ const x=itemSummary(r); h+='<label class="row"><input type="checkbox" checked data-i="'+i+'" style="width:20px;height:20px;accent-color:#2F3A22">'+icon(x.cat)+'<div class="rmid"><div class="rt">'+esc(x.t)+'</div><div class="rs">'+esc(x.s)+'</div></div></label>'; });
+  if(STORE.trips.length>1)h+='<label class="f">Add to<select id="rT">'+STORE.trips.map(T=>'<option value="'+esc(T.id)+'"'+(D&&T.id===D.id?' selected':'')+'>'+esc(T.name||'Untitled trip')+'</option>').join('')+'</select></label>';
+  h+='<button class="btn" id="rOk">Add to trip</button>';
+  openSheet(h,s=>{
+    s.querySelector('#rOk').onclick=()=>{
+      const pick=[...s.querySelectorAll('[data-i]')].filter(c=>c.checked).map(c=>items[+c.dataset.i]);
+      const sel=s.querySelector('#rT'); const T=sel?STORE.trips.find(t=>t.id===sel.value):D;
+      if(!T)return toast('Open a trip first');
+      pick.forEach(r=>applyResult(T,r,email));
+      if(email)markInbox(email.id,'added');
+      closeSheet(); if(D!==T){ D=T; } persist(); VIEW=VIEW==='ideas'?'plan':VIEW; render();
+      toast('Added '+pick.length+' to '+(T.name||'the trip'));
+    };
+  });
+}
+function applyResult(T,r,email){
+  const src=email?{email:{id:email.id,threadId:email.threadId,subject:email.subject||''}}:{};
+  const by=meStamp();
+  if(r.type==='flight'){
+    const dest=r.destCity||cityOf(r.toCity)||r.toCode||'there';
+    let when=(r.depDate||'')+(r.depTime?' · '+r.depTime:''); if(r.arrTime){ when+=' → '+r.arrTime; if(r.arrDate)when+=' ('+r.arrDate+')'; }
+    T.bookings.push(Object.assign({id:uid(),kind:'Flight',cat:'flight',title:'Flight to '+dest+' ('+(r.fromCode||'?')+'→'+(r.toCode||'?')+')',when,
+      flightNo:r.flightNo,confirmation:r.confirmation,seats:r.seats,cabin:r.cabin,fromCode:r.fromCode,toCode:r.toCode,fromCity:r.fromCity,toCity:r.toCity||dest,
+      fromTerminal:r.fromTerminal,toTerminal:r.toTerminal,depDate:r.depDate,depTime:r.depTime,arrDate:r.arrDate,arrTime:r.arrTime,duration:r.duration,phone:r.phone,address:r.address,details:r.details,by},src));
+    return;
+  }
+  if(r.cat==='hotel'){
+    T.lodging.push(Object.assign({id:uid(),name:r.title||'Hotel',checkIn:r.checkIn||r.when||'',checkOut:r.checkOut||'',checkInTime:r.time||'',room:'',roomType:r.room||'',confirmation:r.confirmation,address:r.address,phone:r.phone,details:r.details},src));
+    T.bookings.push(Object.assign({id:uid(),kind:'Hotel',cat:'hotel',title:r.title||'Hotel',when:[r.checkIn,r.checkOut].filter(Boolean).join(' → ')||r.when||'',confirmation:r.confirmation,address:r.address,phone:r.phone,details:r.room?'Room: '+r.room:'',by},src));
+    return;
+  }
+  const cat=r.cat||'booking';
+  T.bookings.push(Object.assign({id:uid(),kind:(TYPES[cat]||TYPES.booking).label,cat,title:r.title,when:r.when,date:r.when,time:r.time||r.when,confirmation:r.confirmation,seats:r.seats,address:r.address,phone:r.phone,party:r.party,details:r.details,by},src));
+}
+
+/* ---- ideas with Claude ---- */
+const WISH_SCHEMA={type:'object',additionalProperties:false,required:['items'],properties:{items:{type:'array',items:{type:'object',additionalProperties:false,required:['text','cat','note'],
+  properties:{text:{type:'string'},cat:{type:'string',enum:['restaurant','coffee','event','museum','spa','shopping','activity']},note:{type:'string'}}}}}};
+function ideaFromScreenshot(){
+  if(!needKey())return;
+  const f=$('#fileIn'); f.onchange=async()=>{
+    const files=[...f.files]; f.value=''; if(!files.length)return;
+    toast('Reading…');
+    try{ const blocks=[]; for(const x of files)blocks.push(fileBlock(x.name,x.type,await toB64(x)));
+      const r=await claudeJSON(blocks.concat([{type:'text',text:'List the places and activities in this image as travel ideas (it may be a screenshot of a restaurant, a social post, a list of recommendations or a map pin). text is a short name; note is a few words on what it is or where.'}]),WISH_SCHEMA);
+      (r.items||[]).forEach(it=>it.text&&D.wishlist.push({id:uid(),text:it.text,cat:it.cat,note:it.note||'',by:meStamp()}));
+      commit(); toast('Added '+(r.items||[]).length+' idea'+((r.items||[]).length===1?'':'s'));
+    }catch(e){ toast('Couldn’t read that: '+(e.message||e)); }
+  };
+  f.click();
+}
+async function suggestIdeas(){
+  if(!needKey())return;
+  const where=stays().map(s=>s.L.name+(s.L.address?' ('+s.L.address+')':'')+' '+shortDay(s.ci)+'–'+shortDay(s.co)).join('; ');
+  const s=openSheet('<div class="sh"><h2>Ideas for '+esc(D.name||'this trip')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<label class="f">Anything in particular? (optional)<input type="text" id="sgQ" placeholder="e.g. cosy pubs, a good Sunday roast, museums for a rainy day"></label><button class="btn gold" id="sgGo">Suggest</button><div id="sgOut"></div>');
+  s.querySelector('#sgGo').onclick=async()=>{
+    const q=s.querySelector('#sgQ').value.trim(), out=s.querySelector('#sgOut');
+    out.innerHTML='<div class="note"><span class="spin"></span>Looking around…</div>';
+    try{
+      const ctx='Trip: '+(D.name||'')+'. Dates: '+spanLabel(span())+'. Staying at: '+(where||'unknown')+'. Already planned or booked: '+dayItems().map(x=>x.label).slice(0,40).join('; ')+'. Existing ideas: '+(D.wishlist||[]).map(w=>w.text).join('; ')+'.';
+      const res=await claude({max_tokens:6000,output_config:{effort:'low',format:{type:'json_schema',schema:WISH_SCHEMA}},
+        tools:[{type:'web_search_20260209',name:'web_search',max_uses:3}],
+        messages:[{role:'user',content:ctx+'\n\nSuggest 6 specific, well-reviewed things for two adults to do or eat near where they are staying'+(q?', focused on: '+q:'')+'. Prefer places open on their dates (check for holiday closures). No duplicates of existing ideas. text = the place name; note = one short line on why and roughly where.'}]});
+      const txt=(res.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+      const items=(JSON.parse(txt).items||[]);
+      out.innerHTML=items.map((it,i)=>'<label class="row"><input type="checkbox" data-i="'+i+'" style="width:20px;height:20px;accent-color:#2F3A22">'+icon(it.cat)+'<div class="rmid"><div class="rt">'+esc(it.text)+'</div><div class="rs" style="white-space:normal">'+esc(it.note)+'</div></div></label>').join('')+'<button class="btn" id="sgAdd" style="margin-top:8px">Add to ideas</button>';
+      out.querySelector('#sgAdd').onclick=()=>{ const pick=[...out.querySelectorAll('[data-i]')].filter(c=>c.checked).map(c=>items[+c.dataset.i]);
+        pick.forEach(it=>D.wishlist.push({id:uid(),text:it.text,cat:it.cat,note:it.note,by:meStamp()})); closeSheet(); commit(); toast('Added '+pick.length+' idea'+(pick.length===1?'':'s')); };
+    }catch(e){ out.innerHTML='<div class="note err">'+esc(e.message||e)+'</div>'; }
+  };
+}
+
+/* ---------------- Gmail inbox (Apps Script in your Gmail) ---------------- */
+const inboxUrl=()=>ls.get('ace2_inbox_url','');
+let inboxCache=null, inboxErr='', inboxBusy=false;
+const inboxDone=()=>ls.get('ace2_inbox_done',{});
+function markInbox(id,how){ const d=inboxDone(); d[id]=how; ls.set('ace2_inbox_done',d); if(inboxCache)render(); }
+const inboxNew=()=>(inboxCache||[]).filter(m=>!inboxDone()[m.id]);
+async function refreshInbox(force){
+  const url=inboxUrl(); if(!url||inboxBusy)return;
+  if(!force&&inboxCache&&Date.now()-(refreshInbox.at||0)<5*60000)return;
+  inboxBusy=true;
+  try{ const r=await fetch(url+(url.includes('?')?'&':'?')+'action=list',{cache:'no-store'}); const j=await r.json();
+    if(j.error)throw new Error(j.error); inboxCache=j.messages||[]; inboxErr=''; refreshInbox.at=Date.now(); }
+  catch(e){ inboxErr=e.message||String(e); }
+  finally{ inboxBusy=false; if(!sheetEl)render(); }
+}
+function inboxBanner(){
+  const n=inboxNew().length; if(!n)return '';
+  const subj=inboxNew().slice(0,2).map(m=>m.subject).join(' · ');
+  return '<button class="banner" onclick="openInbox()"><span class="bi">'+IC.mail+'</span><span style="flex:1;min-width:0"><div class="bt">'+n+' new email'+(n===1?'':'s')+' in Gmail</div><div class="bs" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(subj)+'</div></span><span class="pill gold">Review</span></button>';
+}
+function openInbox(){
+  const draw=s=>{
+    const list=inboxNew();
+    let h='<div class="sh"><h2>From Gmail</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+    if(inboxBusy&&!inboxCache)h+='<div class="note"><span class="spin"></span>Checking Gmail…</div>';
+    else if(inboxErr)h+='<div class="note err">Couldn’t check Gmail: '+esc(inboxErr)+'</div>';
+    else if(!list.length)h+='<div class="empty">Nothing new. Booking confirmations, and anything forwarded to you, show up here.</div>';
+    list.forEach(m=>{ const d=new Date(m.date); h+='<div class="row" style="align-items:flex-start"><div class="rmid"><div class="rt" style="white-space:normal">'+esc(m.subject||'(no subject)')+'</div><div class="rs">'+esc((m.from||'').replace(/<.*>/,'').trim())+' · '+esc(isNaN(d)?'':shortDay(normDay(d.getTime())))+(m.files?' · '+m.files+' PDF':'')+'</div></div><div style="display:flex;flex-direction:column;gap:6px"><button class="pill dark" data-add="'+esc(m.id)+'">Add</button><button class="pill" data-skip="'+esc(m.id)+'">Skip</button></div></div>'; });
+    h+='<button class="btn ghost" id="ibR">Check again</button>';
+    s.innerHTML='<div class="grab"></div>'+h;
+    s.querySelector('#ibR').onclick=async()=>{ s.querySelector('#ibR').innerHTML='<span class="spin"></span>Checking…'; await refreshInbox(true); draw(s); };
+    s.querySelectorAll('[data-skip]').forEach(b=>b.onclick=()=>{ markInbox(b.dataset.skip,'skip'); draw(s); });
+    s.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>readInboxMessage(list.find(m=>m.id===b.dataset.add)));
+  };
+  const s=openSheet(''); draw(s);
+  if(!inboxCache){ refreshInbox(true).then(()=>{ if(sheetEl&&sheetEl.contains(s))draw(s); }); }
+}
+async function readInboxMessage(m){
+  if(!m||!needKey())return;
+  const s=openSheet('<div class="sh"><h2>Reading…</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><div class="note"><span class="spin"></span>Getting the email.</div>');
+  try{
+    const url=inboxUrl(); const r=await fetch(url+(url.includes('?')?'&':'?')+'action=get&id='+encodeURIComponent(m.id),{cache:'no-store'}); const j=await r.json();
+    if(j.error)throw new Error(j.error);
+    const msg=j.message||{};
+    const blocks=[{type:'text',text:'Email subject: '+(msg.subject||m.subject||'')+'\nFrom: '+(msg.from||'')+'\nDate: '+(msg.date||'')+'\n\n'+(msg.body||'').slice(0,60000)}];
+    (msg.files||[]).forEach(f=>blocks.push(fileBlock(f.name,f.type,f.data)));
+    readAndReview(blocks,{id:m.id,threadId:msg.threadId||m.threadId,subject:msg.subject||m.subject});
+  }catch(e){ if(sheetEl&&sheetEl.contains(s))s.querySelector('.note').innerHTML='<span class="err">'+esc(e.message||e)+'</span>'; }
+}
+function openInboxSetup(){
+  const h='<div class="sh"><h2>Connect Gmail</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="note">A small script runs in <b>your</b> Gmail and lets this app see booking emails, including ones your wife forwards to you. Nothing else is shared. Set it up once on a computer:</div>'+
+    '<ol class="note" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px">'+
+    '<li>Go to <b>script.google.com</b> and click <b>New project</b>.</li>'+
+    '<li>Delete what’s there, paste the script below, and change <b>SECRET</b> to a long random word.</li>'+
+    '<li>Click <b>Deploy → New deployment</b>, choose <b>Web app</b>, set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then <b>Deploy</b> and allow access.</li>'+
+    '<li>Copy the <b>Web app URL</b>, add <b>?k=</b> and your secret to the end, and paste it below.</li></ol>'+
+    '<button class="btn ghost" id="gsC">Copy the script</button>'+
+    '<label class="f">Web app link<input type="url" id="gsU" value="'+esc(inboxUrl())+'" placeholder="https://script.google.com/macros/s/…/exec?k=…" autocapitalize="off"></label>'+
+    '<button class="btn" id="gsS">Save and check</button><div id="gsM" class="note"></div>';
+  openSheet(h,s=>{
+    s.querySelector('#gsC').onclick=async()=>{ try{ const t=await (await fetch('gmail-inbox.gs',{cache:'no-store'})).text(); await navigator.clipboard.writeText(t); toast('Script copied'); }catch(e){ window.open('gmail-inbox.gs','_blank'); } };
+    s.querySelector('#gsS').onclick=async()=>{
+      const u=s.querySelector('#gsU').value.trim(), m=s.querySelector('#gsM');
+      if(u&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){ m.innerHTML='<span class="err">That should start with https://script.google.com/</span>'; return; }
+      ls.set('ace2_inbox_url',u); inboxCache=null; if(!u){ m.textContent='Removed.'; return; }
+      m.innerHTML='<span class="spin"></span>Checking…'; await refreshInbox(true);
+      m.innerHTML=inboxErr?'<span class="err">'+esc(inboxErr)+'</span>':'Connected. '+(inboxCache||[]).length+' booking-like emails found.';
+    };
+  });
+}
+
+/* ---------------- Ask ---------------- */
+const askHist={};
+let askBusy=false;
+function openAsk(){
+  if(!D)return;
+  const s=openSheet('<div class="sh"><h2>Ask about '+esc(D.name||'this trip')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div><div class="ask-log" id="askLog"></div><form class="inline-add" id="askF"><input type="text" id="askIn" placeholder="What’s our plan tomorrow?" autocomplete="off" enterkeyhint="send"><button class="pill dark" style="height:46px">Ask</button></form>');
+  drawAsk(s);
+  s.querySelector('#askF').onsubmit=e=>{ e.preventDefault(); sendAsk(s); };
+}
+function askHTML(t){ return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(https?:\/\/[^\s<)]+)/g,'<a href="$1" target="_blank" rel="noopener">link</a>').replace(/\n/g,'<br>'); }
+function drawAsk(s){
+  const log=s.querySelector('#askLog'), h=askHist[D.id]||[];
+  const shown=h.filter(m=>m.role==='user'&&typeof m.content==='string'||m.role==='assistant'&&m.shown);
+  log.innerHTML=shown.length?'':'<div class="msg ai">Ask anything about this trip: plans, timing, what’s nearby. I can see everything saved here.'+(getKey()?'':' <b>Add your Claude key on the You page first.</b>')+'</div>'+
+    ['What’s our plan tomorrow?','When should we leave for the airport?','Good dinner near our hotel?'].map(q=>'<button class="pill" style="align-self:flex-start" data-q="'+esc(q)+'">'+esc(q)+'</button>').join('');
+  shown.forEach(m=>{ const d=document.createElement('div'); d.className='msg '+(m.role==='user'?'me':'ai'); d.innerHTML=m.role==='user'?esc(m.content):askHTML(m.shown); log.appendChild(d); });
+  if(askBusy){ const d=document.createElement('div'); d.className='msg ai wait'; d.innerHTML='<span class="spin"></span>Looking into it…'; log.appendChild(d); }
+  log.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{ s.querySelector('#askIn').value=b.dataset.q; sendAsk(s); });
+  s.scrollTop=s.scrollHeight;
+}
+async function sendAsk(s){
+  const inp=s.querySelector('#askIn'), q=inp.value.trim(); if(!q||askBusy)return;
+  if(!needKey())return;
+  const T=D, h=askHist[T.id]=askHist[T.id]||[];
+  h.push({role:'user',content:q}); inp.value=''; askBusy=true; drawAsk(s);
+  try{
+    const trip=JSON.parse(JSON.stringify(T,(k,v)=>(k==='docs'||k.charAt(0)==='_'||k==='email')?undefined:v));
+    const res=await claude({max_tokens:8000,output_config:{effort:'low'},
+      system:[{type:'text',text:'You are the travel assistant inside Ace Travel, a trip-planning app for a couple. Answer from the saved trip data below, and search the web when a question needs outside information (restaurants, opening hours, transit, events). Be brief and practical; this is read on a phone. Plain text with short lines; **bold** is fine, no tables or headings. Times in the trip are local to where each thing happens. If something isn’t in the trip data, say so rather than guessing.'},
+              {type:'text',text:'Right now it is '+new Date().toLocaleString()+' on this phone.\n\nThe trip (JSON):\n'+JSON.stringify(trip),cache_control:{type:'ephemeral'}}],
+      tools:[{type:'web_search_20260209',name:'web_search',max_uses:4}],messages:h.map(m=>({role:m.role,content:m.content}))});
+    const text=(res.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('').trim();
+    h.push({role:'assistant',content:res.content,shown:text||'(no answer)'});
+  }catch(e){ h.pop(); toast(e.message||String(e)); inp.value=q; }
+  finally{ askBusy=false; if(sheetEl&&sheetEl.contains(s))drawAsk(s); }
+}
+
+/* ---------------- You ---------------- */
+function keyFieldHTML(){ return '<label class="f">Claude API key<input type="password" id="kIn" value="'+esc(getKey())+'" placeholder="sk-ant-…" autocomplete="off"></label><div class="note">Used for reading bookings, ideas and Ask. Stored only on this phone and sent only to Anthropic.</div>'; }
+function bindKeyField(s){ const k=s.querySelector('#kIn'); if(k)k.onchange=()=>{ try{ localStorage.setItem('trip_api_key',k.value.trim()); }catch(e){} toast(k.value.trim()?'Key saved':'Key removed'); }; }
+function openYou(){
+  const me=getMe();
+  let acct;
+  if(!fbReady)acct='<div class="note">'+(fbStatus==='nosdk'?'Signing in needs a connection.':'<span class="spin"></span>Connecting…')+'</div>';
+  else if(!fbUser)acct='<div class="note">Use the same email and password as the classic app.</div><label class="f">Email<input type="email" id="aE" autocomplete="email" autocapitalize="off"></label><label class="f">Password<input type="password" id="aP" autocomplete="current-password"></label>'+
+    '<div class="btns"><button class="btn" id="aIn">Sign in</button><button class="btn ghost" id="aNew">Create account</button></div>'+(isStandalone()?'':'<button class="btn ghost" id="aG">Sign in with Google</button>')+'<button class="pill" id="aR" style="align-self:flex-start">Forgot password?</button><div class="note" id="aM"></div>';
+  else if(!fbUser.emailVerified)acct='<div class="note">Confirm your email: we sent a link to <b>'+esc(fbUser.email)+'</b>.</div><div class="btns"><button class="btn" id="aV">I’ve confirmed it</button><button class="btn ghost" id="aOut">Sign out</button></div><div class="note" id="aM"></div>';
+  else acct='<div class="kv"><div><span class="k">Signed in</span><span class="v">'+esc(fbUser.email)+'</span></div><div><span class="k">Sync</span><span class="v">'+esc(fbStatus==='error'?'Couldn’t sync: '+fbErr:fbStatus==='ok'?'Up to date':navigator.onLine?'Syncing…':'Offline')+'</span></div></div><button class="btn ghost" id="aOut">Sign out</button>';
+  const h='<div class="sh"><h2>You</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="label">Account</div>'+acct+
+    '<div class="label">Your name</div><label class="f">Shown on things you add<input type="text" id="mN" value="'+esc(me.name)+'" placeholder="e.g. Andrew Shroll"></label>'+
+    '<div class="label">Claude</div>'+keyFieldHTML()+
+    '<div class="label">Gmail</div><button class="opt" id="yG"><span class="oi">'+IC.mail+'</span><span><div class="ot">'+(inboxUrl()?'Gmail is connected':'Connect Gmail')+'</div><div class="os">'+(inboxUrl()?'Change or remove the link':'Bookings from your email show up in the app')+'</div></span></button>'+
+    '<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="../">Open the classic app</a>'+
+    '<div class="build">'+esc(BUILD)+'</div>';
+  openSheet(h,s=>{
+    bindKeyField(s);
+    s.querySelector('#mN').onchange=e=>{ ls.set(ME_KEY,Object.assign(getMe(),{name:e.target.value.trim()})); toast('Saved'); };
+    s.querySelector('#yG').onclick=openInboxSetup;
+    const msg=t=>{ const m=s.querySelector('#aM'); if(m)m.textContent=t; };
+    const on=(id,fn)=>{ const b=s.querySelector('#'+id); if(b)b.onclick=fn; };
+    on('aIn',async()=>{ try{ await fbAuth.signInWithEmailAndPassword(s.querySelector('#aE').value.trim(),s.querySelector('#aP').value); }catch(e){ msg(authError(e)); } });
+    on('aNew',async()=>{ try{ const c=await fbAuth.createUserWithEmailAndPassword(s.querySelector('#aE').value.trim(),s.querySelector('#aP').value); await c.user.sendEmailVerification(); }catch(e){ msg(authError(e)); } });
+    on('aG',async()=>{ try{ await fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }catch(e){ msg(authError(e)); } });
+    on('aR',async()=>{ const e=s.querySelector('#aE').value.trim(); if(!e)return msg('Type your email first.'); try{ await fbAuth.sendPasswordResetEmail(e); msg('Check your email for a reset link.'); }catch(err){ msg(authError(err)); } });
+    on('aV',async()=>{ try{ await fbUser.reload(); fbUser=fbAuth.currentUser; await fbUser.getIdToken(true); if(fbUser.emailVerified){ startCloud(); openYou(); } else msg('Not confirmed yet. Tap the link in the email (check spam).'); }catch(e){ msg(authError(e)); } });
+    on('aOut',async()=>{ if(!confirm('Sign out? Trips stay on this phone.'))return; stopCloud(); fbBase={}; ls.set(BASE_KEY,{}); await fbAuth.signOut(); openYou(); });
+  });
+}
+const authError=e=>({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/invalid-login-credentials':'Wrong email or password.','auth/user-not-found':'No account with that email yet.','auth/too-many-requests':'Too many tries. Wait a minute.','auth/network-request-failed':'Couldn’t reach the sign-in service.','auth/email-already-in-use':'There’s already an account with that email. Sign in instead.','auth/weak-password':'Use at least 6 characters.','auth/invalid-email':'That email doesn’t look right.'}[e&&e.code]||('Couldn’t do that ('+((e&&(e.code||e.message))||'error')+')'));
+
+/* ---------------- Firebase sync (same documents and merge as the classic app) ---------------- */
+const FB_CFG={apiKey:'AIzaSyCUVxOUnq4P3nYbW2FctcOY4vtarAhklxo',authDomain:'ace-travel-35504.firebaseapp.com',projectId:'ace-travel-35504',
+  storageBucket:'ace-travel-35504.firebasestorage.app',messagingSenderId:'540437165046',appId:'1:540437165046:web:aa3f75d01bd7658033cdd7'};
+const FB_VER='10.12.2';
+let fbAuth=null, fbDb=null, fbUser=null, fbUnsub=null, fbRemote={}, fbReady=false, fbStatus='', fbErr='';
+let fbBusy=false, fbAgain=false, fbTimer=0;
+let fbBase=ls.get(BASE_KEY,{})||{};
+const myEmail=()=>((fbUser&&fbUser.email)||'').toLowerCase();
+const cloudOn=()=>!!(fbDb&&fbUser&&fbUser.emailVerified);
+function loadScript(src){ return new Promise((res,rej)=>{ const el=document.createElement('script'); el.src=src; el.onload=res; el.onerror=()=>rej(new Error('Couldn’t load '+src)); document.head.appendChild(el); }); }
+async function initCloud(){
+  if(fbAuth)return;
+  try{
+    if(!window.firebase){ const b='https://www.gstatic.com/firebasejs/'+FB_VER+'/'; await loadScript(b+'firebase-app-compat.js'); await loadScript(b+'firebase-auth-compat.js'); await loadScript(b+'firebase-firestore-compat.js'); }
+    if(!firebase.apps.length)firebase.initializeApp(FB_CFG);
+    fbAuth=firebase.auth(); fbDb=firebase.firestore();
+    fbAuth.onAuthStateChanged(u=>{ fbUser=u; fbReady=true; if(cloudOn())startCloud(); else stopCloud(); if(!sheetEl)render(); });
+  }catch(e){ fbStatus='nosdk'; fbReady=true; }
+}
+window.addEventListener('online',()=>{ if(!fbAuth)initCloud(); else scheduleCloud(300); refreshInbox(); });
+const syncTrip=t=>JSON.parse(JSON.stringify(t,(k,v)=>(k==='docs'||k.charAt(0)==='_')?undefined:v));
+const isIdList=a=>Array.isArray(a)&&a.length>0&&a.every(x=>x&&typeof x==='object'&&x.id!=null);
+function pick3(l,r,b){ if(SJ(l)===SJ(r))return {v:l}; if(SJ(l)===SJ(b))return {v:r}; if(SJ(r)===SJ(b))return {v:l}; return null; }
+function mergeList(L,R,B,ctx){
+  const by=a=>{ const m={}; (a||[]).forEach(x=>{ if(x&&x.id!=null)m[x.id]=x; }); return m; };
+  const l=by(L), r=by(R), b=by(B), out=[], seen=new Set();
+  const one=id=>{ const m=pick3(l[id],r[id],b[id]); if(m)return m.v; ctx.conflicts++; return l[id]!==undefined?l[id]:r[id]; };
+  (L||[]).forEach(x=>{ if(!x||x.id==null)return; seen.add(x.id); const v=one(x.id); if(v!=null)out.push(v); });
+  (R||[]).forEach(x=>{ if(!x||x.id==null||seen.has(x.id))return; const v=one(x.id); if(v!=null)out.push(v); });
+  return out;
+}
+function mergeTrip(L,R,B,ctx){
+  const M={};
+  new Set([...Object.keys(L),...Object.keys(R)]).forEach(k=>{
+    if(isIdList(L[k])||isIdList(R[k])||isIdList(B[k])){ M[k]=mergeList(L[k],R[k],B[k],ctx); return; }
+    const m=pick3(L[k],R[k],B[k]);
+    if(m){ if(m.v!==undefined)M[k]=sclone(m.v); } else { ctx.conflicts++; M[k]=sclone(L[k]!==undefined?L[k]:R[k]); }
+  });
+  return M;
+}
+function withLocal(t){
+  const n=sclone(t); n.docs=[];
+  ['days','lodging','bookings','wishlist','packing','phrases','numbers','addresses','budget'].forEach(k=>{ if(!Array.isArray(n[k]))n[k]=[]; });
+  return n;
+}
+function cloudReplace(trips){
+  const openId=D&&D.id;
+  STORE.trips=trips.map(withLocal);
+  D=openId?STORE.trips.find(t=>t.id===openId)||null:null;
+  ls.set(STORE_KEY,STORE);
+  if(!sheetEl)render();
+}
+function startCloud(){
+  if(fbUnsub||!cloudOn())return;
+  fbStatus='syncing';
+  fbUnsub=fbDb.collection('trips').where('memberEmails','array-contains',myEmail()).onSnapshot(snap=>{
+    const r={}; snap.forEach(d=>{ const x=d.data(); try{ r[d.id]={trip:JSON.parse(x.json),memberEmails:x.memberEmails||[],owner:x.owner}; }catch(e){} });
+    fbRemote=r; fbStatus='ok'; applyRemote(); scheduleCloud(300);
+  },err=>{ fbStatus='error'; fbErr=err.message||String(err); });
+}
+function stopCloud(){ if(fbUnsub){ fbUnsub(); fbUnsub=null; } fbRemote={}; }
+function applyRemote(){
+  if(!cloudOn())return;
+  let changed=false; const next=[], local=new Set(), ctx={conflicts:0};
+  STORE.trips.forEach(t=>{
+    local.add(t.id); const R=fbRemote[t.id], B=fbBase[t.id];
+    if(!R){ if(B){ changed=true; return; } next.push(t); return; }
+    const L=syncTrip(t);
+    if(SJ(L)!==SJ(R.trip)){ const M=mergeTrip(L,R.trip,B||{},ctx); if(SJ(M)!==SJ(L)){ changed=true; next.push(M); } else next.push(t); }
+    else next.push(t);
+    fbBase[t.id]=R.trip;
+  });
+  Object.keys(fbRemote).forEach(id=>{ if(local.has(id)||fbBase[id])return; next.push(fbRemote[id].trip); fbBase[id]=fbRemote[id].trip; changed=true; });
+  ls.set(BASE_KEY,fbBase);
+  if(changed)cloudReplace(next);
+}
+function scheduleCloud(ms){ if(!cloudOn())return; clearTimeout(fbTimer); fbTimer=setTimeout(cloudPush,ms==null?1200:ms); }
+async function cloudPush(){
+  if(!cloudOn())return;
+  if(fbBusy){ fbAgain=true; return; }
+  if(!navigator.onLine){ fbStatus='offline'; return; }
+  fbBusy=true;
+  try{
+    const me=myEmail(), uidv=fbUser.uid, col=fbDb.collection('trips');
+    for(const t of STORE.trips.slice()){
+      const L=syncTrip(t), R=fbRemote[t.id], B=fbBase[t.id];
+      if(!R&&!B){ await col.doc(t.id).set({json:JSON.stringify(L),memberEmails:[me],owner:uidv,updatedBy:me,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),v:1}); fbBase[t.id]=L; continue; }
+      if(!R||(B&&SJ(L)===SJ(B)))continue;
+      let merged=null;
+      await fbDb.runTransaction(async tx=>{
+        const ref=col.doc(t.id), snap=await tx.get(ref); merged=null; if(!snap.exists)return;
+        const cur=JSON.parse(snap.data().json); merged=mergeTrip(L,cur,B||{},{conflicts:0});
+        if(SJ(merged)!==SJ(cur))tx.update(ref,{json:JSON.stringify(merged),updatedBy:me,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+      });
+      if(merged){ fbBase[t.id]=merged; if(SJ(merged)!==SJ(L))cloudReplace(STORE.trips.map(x=>x.id===t.id?merged:x)); }
+    }
+    for(const id of Object.keys(fbBase)){
+      if(STORE.trips.some(t=>t.id===id))continue;
+      const R=fbRemote[id];
+      if(R){ if(R.owner===uidv)await col.doc(id).delete(); else await col.doc(id).update({memberEmails:firebase.firestore.FieldValue.arrayRemove(me)}); }
+      delete fbBase[id];
+    }
+    ls.set(BASE_KEY,fbBase); fbStatus='ok';
+  }catch(e){ fbStatus='error'; fbErr=e.message||String(e); scheduleCloud(15000); }
+  finally{ fbBusy=false; if(fbAgain){ fbAgain=false; scheduleCloud(300); } }
+}
+
+/* ---------------- start ---------------- */
+(function start(){
+  const open=ls.get('ace2_open',null);
+  if(open&&STORE.trips.some(t=>t.id===open))openTrip(open); else render();
+  initCloud(); refreshInbox();
+  // keep "Next up" honest as time passes, and pick up new emails
+  setInterval(()=>{ if(D&&VIEW==='next'&&!sheetEl)render(); },60000);
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(!sheetEl)render(); refreshInbox(); checkUpdate(); } });
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(()=>{});
+})();
+// a new version: reload when nothing is open
+let lastTag=null;
+async function checkUpdate(){
+  try{ const r=await fetch('index.html',{method:'HEAD',cache:'no-store'}); const tag=r.headers.get('etag')||r.headers.get('last-modified');
+    if(lastTag&&tag&&tag!==lastTag&&!sheetEl)location.reload(); lastTag=tag||lastTag; }catch(e){}
+}
+checkUpdate();
