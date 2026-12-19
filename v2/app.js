@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.13';
+const BUILD='Build 2026.12.19 · v2.14';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -37,6 +37,7 @@ const TYPES={
   event:{label:'Event',color:'#7a4fb0',icon:'<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2 2 2 0 0 0 0 4 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 2 2 0 0 0 0-4z"/>'},
   museum:{label:'Sights',color:'#9a7b3c',icon:'<path d="M3 9l9-5 9 5M4 9h16M6 9v8m4-8v8m4-8v8m4-8v8M3 21h18"/>'},
   spa:{label:'Spa',color:'#4f9e8a',icon:'<path d="M12 21c-4-3-7-6-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 4-3 7-7 10z"/>'},
+  pub:{label:'Pub & bar',color:'#b0761a',icon:'<path d="M5 8h10v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2M5 8a3 3 0 0 1 3-4 3 3 0 0 1 5 0 2.5 2.5 0 0 1 2 4M9 12v5"/>'},
   shopping:{label:'Shopping',color:'#a44f7a',icon:'<path d="M6 2 4 6v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6l-2-4zM4 6h16"/>'},
   train:{label:'Train',color:'#356b6b',icon:'<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l1.5-2m6.5 2-1.5-2"/>'},
   car:{label:'Car',color:'#5a6b4a',icon:'<path d="M5 13l1.5-4.5A2 2 0 0 1 8.4 7h7.2a2 2 0 0 1 1.9 1.5L19 13M4 13h16v3H4zM7 16v2m10-2v2"/>'},
@@ -347,11 +348,12 @@ function renderIdeas(v){
   const cats=[...new Set(list.map(ideaCat))];
   if(ideaFilter&&!cats.includes(ideaFilter))ideaFilter='';
   let h='<div class="ideas-tools"><form class="inline-add" id="ideaForm"><input type="text" id="ideaIn" placeholder="Add an idea or paste a link" autocomplete="off" enterkeyhint="done"><button class="pill dark" style="height:46px">Add</button></form>'+
-    '<div class="btns"><button class="pill gold" style="flex:1;height:40px" onclick="suggestIdeas()">'+IC.ask.replace('<svg','<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')+'Suggest ideas</button><button class="pill" style="flex:1;height:40px" onclick="ideaFromScreenshot()">From a screenshot</button></div></div>';
+    '<div class="btns"><button class="pill gold" style="flex:1;height:40px" onclick="openPlaceFinder()">'+IC.pin.replace('<svg','<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')+'Save a place</button><button class="pill" style="flex:1;height:40px" onclick="suggestIdeas()">'+IC.ask.replace('<svg','<svg style="width:16px;height:16px;vertical-align:-3px;margin-right:4px"')+'Suggest</button><button class="pill" style="flex:1;height:40px" onclick="ideaFromScreenshot()">Screenshot</button></div></div>';
   if(cats.length>1)h+='<div class="chips"><button aria-pressed="'+(!ideaFilter)+'" data-c="">All · '+list.length+'</button>'+cats.map(c=>'<button aria-pressed="'+(ideaFilter===c)+'" data-c="'+c+'">'+esc((TYPES[c]||TYPES.activity).label)+'</button>').join('')+'</div>';
   const shown=list.filter(w=>!ideaFilter||ideaCat(w)===ideaFilter);
-  if(!list.length)h+='<div class="empty">Restaurants, sights, shows, anything you might want to do.<br>Add them here, then put them on a day.</div>';
+  if(!list.length)h+='<div class="empty">Restaurants, pubs, shops, sights, anything you might want to do.<br>Add them here, or tap a place on the map to save it.</div>';
   shown.forEach(w=>{
+    if(w.place){ h+='<div class="row" data-w="'+esc(w.id)+'">'+icon(ideaCat(w))+'<div class="rmid"><div class="rt">'+esc(w.text)+' <span class="star">★</span></div><div class="rs">'+esc([(TYPES[ideaCat(w)]||TYPES.activity).label,w.note||shortAddr(w.place.addr)].filter(Boolean).join(' · '))+(w.place.url?' · <a class="link" href="'+esc(w.place.url)+'" target="_blank" rel="noopener">map</a>':'')+'</div></div><button class="pill" data-day="'+esc(w.id)+'">Add to a day</button></div>'; return; }
     const url=(w.text||'').match(/https?:\/\/\S+/), label=(w.text||'').replace(/https?:\/\/\S+/,'').trim()||(url?url[0].replace(/^https?:\/\/(www\.)?/,'').split('/')[0]:'Idea');
     h+='<div class="row" data-w="'+esc(w.id)+'">'+icon(ideaCat(w))+'<div class="rmid"><div class="rt">'+esc(label)+'</div><div class="rs">'+esc([(TYPES[ideaCat(w)]||TYPES.activity).label,w.note].filter(Boolean).join(' · '))+(url?' · <a class="link" href="'+esc(url[0])+'" target="_blank" rel="noopener">link</a>':'')+'</div></div><button class="pill" data-day="'+esc(w.id)+'">Add to a day</button></div>';
   });
@@ -361,6 +363,7 @@ function renderIdeas(v){
   }
   v.innerHTML=h;
   $('#ideaForm').onsubmit=e=>{ e.preventDefault(); const i=$('#ideaIn'); const t=i.value.trim(); if(!t)return;
+    if(isMapsLink(t)&&mapsKeyAny()){ i.value=''; return openPlaceFinder(t); }
     D.wishlist.push({id:uid(),text:t,cat:guessCat(t),note:'',by:meStamp()}); i.value=''; commit(); setTimeout(()=>{ const n=$('#ideaIn'); n&&n.focus(); },30); };
   v.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{ ideaFilter=b.dataset.c; render(); });
   v.querySelectorAll('[data-day]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); pickDayFor(D.wishlist.find(w=>w.id===b.dataset.day)); });
@@ -368,8 +371,9 @@ function renderIdeas(v){
   v.querySelectorAll('[data-b]').forEach(r=>r.onclick=()=>openBooking(D.bookings.find(b=>b.id===r.dataset.b)));
 }
 function guessCat(t){ t=t.toLowerCase();
-  if(/restaurant|dinner|lunch|brunch|breakfast|roast|pub|bistro|trattoria|pizza|sushi|food|eat|market/.test(t))return 'restaurant';
-  if(/coffee|caf[eé]|bakery|bar\b|cocktail|wine/.test(t))return 'coffee';
+  if(/\b(pub|bar|cocktails?|wine bar|brewery|taproom)\b/.test(t))return 'pub';
+  if(/restaurant|dinner|lunch|brunch|breakfast|roast|bistro|trattoria|pizza|sushi|food|eat|market/.test(t))return 'restaurant';
+  if(/coffee|caf[eé]|bakery/.test(t))return 'coffee';
   if(/museum|gallery|tower|palace|abbey|cathedral|church|castle|bridge|tour|sight/.test(t))return 'museum';
   if(/show|theatre|theater|concert|match|game|ticket|opera|musical|west end/.test(t))return 'event';
   if(/spa|massage|sauna|hammam/.test(t))return 'spa';
@@ -395,16 +399,17 @@ function pickIdeaFor(k){
 // an idea on a day is a pencilled-in booking (same as the classic app), and leaves the ideas list
 function ideaToDay(w,k){
   const lbl=storeDate(k);
-  D.bookings.push({id:uid(),kind:(TYPES[ideaCat(w)]||TYPES.activity).label,cat:ideaCat(w),title:w.text,date:lbl,when:lbl,time:'',details:w.note||'',tentative:true,by:w.by||meStamp(),ideaId:w.id});
+  D.bookings.push({id:uid(),kind:(TYPES[ideaCat(w)]||TYPES.activity).label,cat:ideaCat(w),title:w.text,date:lbl,when:lbl,time:'',details:w.note||'',tentative:true,by:w.by||meStamp(),ideaId:w.id,...(w.place?{address:w.place.addr||'',place:w.place,geo:w.geo&&{...w.geo,q:w.place.addr||w.text}}:{})});
   D.wishlist=D.wishlist.filter(x=>x.id!==w.id);
   closeSheet(); commit(); toast('Pencilled in for '+shortDay(k));
 }
 function openIdea(w){
   if(!w)return;
-  const h='<div class="sh"><h2>Idea</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+  const h='<div class="sh"><h2>'+(w.place?'Saved place':'Idea')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
     '<label class="f">Idea<input type="text" id="iT" value="'+esc(w.text)+'"></label>'+
-    '<label class="f">Kind<select id="iC">'+['restaurant','coffee','museum','event','activity','shopping','spa'].map(c=>'<option value="'+c+'"'+(ideaCat(w)===c?' selected':'')+'>'+TYPES[c].label+'</option>').join('')+'</select></label>'+
+    '<label class="f">Kind<select id="iC">'+['restaurant','coffee','pub','museum','event','activity','shopping','spa'].map(c=>'<option value="'+c+'"'+(ideaCat(w)===c?' selected':'')+'>'+TYPES[c].label+'</option>').join('')+'</select></label>'+
     '<label class="f">Notes<textarea id="iN" placeholder="Why, where, who recommended it">'+esc(w.note||'')+'</textarea></label>'+
+    (w.place?'<div class="note">★ Saved place'+(w.place.addr?' · '+esc(w.place.addr):'')+'</div>'+(w.place.url?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(w.place.url)+'" target="_blank" rel="noopener">Open in Google Maps</a>':''):'')+
     '<button class="btn gold" id="iD">Add to a day</button><button class="btn" id="iS">Save</button><button class="btn danger" id="iX">Remove idea</button>';
   openSheet(h,s=>{
     const keep=()=>{ w.text=s.querySelector('#iT').value.trim()||w.text; w.cat=s.querySelector('#iC').value; w.note=s.querySelector('#iN').value.trim(); };
@@ -465,7 +470,7 @@ function openBooking(b){
     s.querySelector('#bE').onclick=()=>editBooking(b);
     s.querySelector('#bX').onclick=()=>{ closeSheet(); removeWithUndo(D.bookings,b,bookingLabel(b)); };
     const c=s.querySelector('#bC'); if(c)c.onclick=()=>{ b.tentative=false; closeSheet(); commit(); toast('Marked as booked'); };
-    const i=s.querySelector('#bI'); if(i)i.onclick=()=>{ D.wishlist.push({id:b.ideaId||uid(),text:b.title,cat:b.cat,note:b.details||'',by:b.by}); D.bookings=D.bookings.filter(x=>x!==b); closeSheet(); commit(); toast('Moved back to ideas'); };
+    const i=s.querySelector('#bI'); if(i)i.onclick=()=>{ D.wishlist.push({id:b.ideaId||uid(),text:b.title,cat:b.cat,note:b.details||'',by:b.by,...(b.place?{place:b.place,geo:b.geo&&{...b.geo,q:b.title}}:{})}); D.bookings=D.bookings.filter(x=>x!==b); closeSheet(); commit(); toast('Moved back to ideas'); };
   });
 }
 function editBooking(b){
@@ -982,10 +987,12 @@ function mapSpots(){
     const m=timeToMin(bookingTime(b));
     out.push({name,cat:b.cat||'booking',sub:[b.tentative?'Idea':typeOf(b).label,k!=null&&shortDay(k),m<9999&&fmtClock(m)].filter(Boolean).join(' · '),addr:b.address||'',q:b.address||name,idea:!!b.tentative,ref:b,open:()=>openBooking(b)});
   });
-  (D.wishlist||[]).forEach(w=>{ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return;
-    out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}); });
+  (D.wishlist||[]).forEach(w=>{ const s=ideaSpot(w); if(s)out.push(s); });
   return out;
 }
+function ideaSpot(w){ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return null;
+  if(w.place)return {name,cat:ideaCat(w),sub:(TYPES[ideaCat(w)]||TYPES.activity).label+' · Saved'+(w.note?' · '+w.note:''),addr:w.place.addr||'',q:name,idea:true,saved:true,ref:w,open:()=>openIdea(w)};
+  return {name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}; }
 // the hotel to centre a city on: tonight's, else the next one, else the first
 function cityHotel(spots,c){
   const hs=spots.filter(s=>s.pt&&s.cat==='hotel'&&s.ci!=null&&s.city===c).sort((a,b)=>a.ci-b.ci); if(!hs.length)return null;
@@ -1036,7 +1043,7 @@ async function openMap(city){
     const shown=spots.filter(s=>s.pt&&(!c||s.city===c));
     spots.filter(s=>s.pt).forEach(s=>{
       const t=TYPES[s.cat]||TYPES.booking;
-      const icon=L.divIcon({className:'pin'+(s.idea?' idea':''),html:'<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]});
+      const icon=L.divIcon({className:'pin'+(s.saved?' saved':s.idea?' idea':''),html:'<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]});
       const m=L.marker([s.pt.lat,s.pt.lon],{icon,title:s.name}).addTo(mapLayer);
       const gq=encodeURIComponent(s.name+(s.addr?', '+s.addr:(s.city?', '+s.city:'')));
       m.bindPopup(()=>{
@@ -1084,7 +1091,7 @@ async function openMap(city){
 const mapsKey=()=>mapsKeyAny();
 function mapsMapId(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_mapid')||''; }catch(e){} return k||(D&&D.mapsMapId)||((STORE.trips.find(t=>t.mapsMapId)||{}).mapsMapId)||''; }
 function mapsKeyAny(){ let k=''; try{ k=localStorage.getItem('ace2_gmaps_key')||''; }catch(e){} return k||(D&&D.mapsKey)||((STORE.trips.find(t=>t.mapsKey)||{}).mapsKey)||''; }
-const ACE_MAP_STYLE=[{"elementType":"geometry","stylers":[{"color":"#f6f1e4"}]},{"elementType":"labels.text.fill","stylers":[{"color":"#646b4e"}]},{"elementType":"labels.text.stroke","stylers":[{"color":"#fdf9f0"},{"weight":3}]},{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#d9cfb6"}]},{"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#2f3a22"}]},{"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#efe8d6"}]},{"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#f1ebdb"}]},{"featureType":"poi","elementType":"geometry","stylers":[{"color":"#ece4cf"}]},{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-60},{"lightness":20}]},{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"poi.business","stylers":[{"visibility":"off"}]},{"featureType":"poi.medical","stylers":[{"visibility":"off"}]},{"featureType":"poi.school","stylers":[{"visibility":"off"}]},{"featureType":"poi.place_of_worship","elementType":"labels","stylers":[{"visibility":"off"}]},{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#dde5c6"}]},{"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#5f7146"}]},{"featureType":"road","elementType":"geometry","stylers":[{"color":"#fffdf7"}]},{"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#e8e0cc"}]},{"featureType":"road","elementType":"labels.icon","stylers":[{"visibility":"off"}]},{"featureType":"road.arterial","elementType":"labels.text.fill","stylers":[{"color":"#7d8266"}]},{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#f3e6c4"}]},{"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#e3cf96"}]},{"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#6b4a08"}]},{"featureType":"road.local","elementType":"labels.text.fill","stylers":[{"color":"#9a9d84"}]},{"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#d9cfb6"}]},{"featureType":"transit.station","elementType":"labels.icon","stylers":[{"saturation":-40}]},{"featureType":"transit.station","elementType":"labels.text.fill","stylers":[{"color":"#3e6e8c"}]},{"featureType":"water","elementType":"geometry","stylers":[{"color":"#c4d9df"}]},{"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#5e7f8a"}]}];
+const ACE_MAP_STYLE=[{"elementType":"geometry","stylers":[{"color":"#f6f1e4"}]},{"elementType":"labels.text.fill","stylers":[{"color":"#646b4e"}]},{"elementType":"labels.text.stroke","stylers":[{"color":"#fdf9f0"},{"weight":3}]},{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#d9cfb6"}]},{"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#2f3a22"}]},{"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#efe8d6"}]},{"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#f1ebdb"}]},{"featureType":"poi","elementType":"geometry","stylers":[{"color":"#ece4cf"}]},{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-60},{"lightness":20}]},{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#8a8f72"}]},{"featureType":"poi.medical","stylers":[{"visibility":"off"}]},{"featureType":"poi.school","stylers":[{"visibility":"off"}]},{"featureType":"poi.place_of_worship","elementType":"labels","stylers":[{"visibility":"off"}]},{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#dde5c6"}]},{"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#5f7146"}]},{"featureType":"road","elementType":"geometry","stylers":[{"color":"#fffdf7"}]},{"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#e8e0cc"}]},{"featureType":"road","elementType":"labels.icon","stylers":[{"visibility":"off"}]},{"featureType":"road.arterial","elementType":"labels.text.fill","stylers":[{"color":"#7d8266"}]},{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#f3e6c4"}]},{"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#e3cf96"}]},{"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#6b4a08"}]},{"featureType":"road.local","elementType":"labels.text.fill","stylers":[{"color":"#9a9d84"}]},{"featureType":"transit.line","elementType":"geometry","stylers":[{"color":"#d9cfb6"}]},{"featureType":"transit.station","elementType":"labels.icon","stylers":[{"saturation":-40}]},{"featureType":"transit.station","elementType":"labels.text.fill","stylers":[{"color":"#3e6e8c"}]},{"featureType":"water","elementType":"geometry","stylers":[{"color":"#c4d9df"}]},{"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#5e7f8a"}]}];
 let gmapsLoading=null, gmapsFailed='';
 window.gm_authFailure=()=>{ gmapsFailed='Google rejected the Maps key. Check it’s allowed for this site and that Maps JavaScript API and Places API (New) are turned on.'; const e=$('#mapStatus'); if(e){ e.hidden=false; e.textContent=gmapsFailed; } };
 function loadGoogleMaps(key){
@@ -1137,10 +1144,17 @@ async function openGMap(city){
   // where to start: a saved city centre, so the map shows straight away
   T.placeGeo=T.placeGeo||{};
   const start=(city&&T.placeGeo[city])||Object.values(T.placeGeo)[0]||{lat:51.507,lon:-0.127};
-  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,...(cloudStyle?{mapId:mapsMapId()}:{styles:ACE_MAP_STYLE}),disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
+  const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,...(cloudStyle?{mapId:mapsMapId()}:{styles:ACE_MAP_STYLE}),disableDefaultUI:true,zoomControl:false,clickableIcons:true,gestureHandling:'greedy'});
   mapObj={remove(){}};
   const info=new InfoWindow({headerDisabled:true});
-  map.addListener('click',()=>{ info.close(); status(''); });
+  // tap any shop, pub or sight on the map to save it
+  map.addListener('click',async e=>{ info.close(); status('');
+    if(!e.placeId)return; if(e.stop)e.stop();
+    const div=document.createElement('div'); div.className='pop'; div.innerHTML='<div class="ps"><span class="spin"></span>Loading…</div>';
+    info.setContent(div); info.setPosition(e.latLng); info.open({map});
+    let pl; try{ const gp=new Place({id:e.placeId}); await gp.fetchFields({fields:PLACE_FIELDS}); pl=placeFromG(gp); }catch(err){ div.innerHTML='<div class="ps">Couldn’t load this place.</div>'; return; }
+    info.setContent(placePop(pl,w=>{ info.close(); const s=ideaSpot(w); if(s&&w.geo){ s.pt={lat:w.geo.lat,lon:w.geo.lon}; s.url=w.geo.url||''; s.city=cityOfPoint(s.pt); spots.push(s); draw(false); } }));
+  });
   // city centres (saved on the trip once found)
   const centres={}; let changed=false;
   await Promise.all(places.map(async p=>{ const sv=T.placeGeo[p]; if(sv){ centres[p]=sv; return; } const g=await gfind(p,null,Place); if(g){ centres[p]={lat:g.lat,lon:g.lon}; T.placeGeo[p]=centres[p]; changed=true; } }));
@@ -1150,10 +1164,12 @@ async function openGMap(city){
   spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.g&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.url=g.url||''; s.city=cityOfPoint(s.pt); } });
   let current=city, markers=[];
   function pinSvg(s){ const t=TYPES[s.cat]||TYPES.booking;
+    if(s.saved){ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="18" cy="22" r="15" fill="#fff" stroke="'+t.color+'" stroke-width="2.5"/><g transform="translate(9.5 13.5) scale(.71)" fill="none" stroke="'+t.color+'" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</g><circle cx="31" cy="9" r="8" fill="#E3B24C" stroke="#fff" stroke-width="1.5"/><path d="M31 4.2l1.4 2.9 3.2.4-2.3 2.2.6 3.1-2.9-1.5-2.9 1.5.6-3.1-2.3-2.2 3.2-.4z" fill="#fff"/></svg>';
+      return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg); }
     const ring=s.idea?'<circle cx="18" cy="18" r="15" fill="#fff" stroke="'+t.color+'" stroke-width="2.5" stroke-dasharray="4 3"/>':'<circle cx="18" cy="18" r="15.5" fill="'+t.color+'" stroke="#fff" stroke-width="2.5"/>';
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">'+ring+'<g transform="translate(9.5 9.5) scale(.71)" fill="none" stroke="'+(s.idea?t.color:'#fff')+'" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</g></svg>';
     return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg); }
-  function pinEl(s){ const t=TYPES[s.cat]||TYPES.booking; const el=document.createElement('div'); el.className='pin'+(s.idea?' idea':'');
+  function pinEl(s){ const t=TYPES[s.cat]||TYPES.booking; const el=document.createElement('div'); el.className='pin'+(s.saved?' saved':s.idea?' idea':'');
     el.innerHTML='<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>'; return el; }
   function popup(s){
     const gq=encodeURIComponent(s.name+(s.addr?', '+s.addr:(s.city?', '+s.city:'')));
@@ -1168,7 +1184,7 @@ async function openGMap(city){
     markers.forEach(m=>{ if(m.setMap)m.setMap(null); else m.map=null; }); markers=[];
     spots.filter(s=>s.pt).forEach(s=>{
       const m=cloudStyle?new AdvancedMarkerElement({map,position:{lat:s.pt.lat,lng:s.pt.lon},content:pinEl(s),title:s.name,gmpClickable:true})
-        :new Marker({map,position:{lat:s.pt.lat,lng:s.pt.lon},title:s.name,icon:{url:pinSvg(s),scaledSize:new Size(36,36),anchor:new Point(18,18)},optimized:false});
+        :new Marker({map,position:{lat:s.pt.lat,lng:s.pt.lon},title:s.name,icon:s.saved?{url:pinSvg(s),scaledSize:new Size(40,40),anchor:new Point(18,22)}:{url:pinSvg(s),scaledSize:new Size(36,36),anchor:new Point(18,18)},optimized:false});
       m.addListener('click',()=>{ info.setContent(popup(s)); info.open({map,anchor:m}); });
       markers.push(m);
     });
@@ -1213,6 +1229,83 @@ async function openGMap(city){
       if(!gmapsFailed&&missing)setTimeout(()=>{ if(run===mapRun)status(''); },6000);
     }
   }
+}
+/* ---- saved places (Google) ---- */
+const PLACE_FIELDS=['id','displayName','formattedAddress','location','googleMapsURI','types','primaryType'];
+function catFromTypes(ts){ ts=' '+(ts||[]).filter(Boolean).join(' ')+' ';
+  if(/[\s_](bar|pub|brewpub|brewery|night_club)\s/.test(ts))return 'pub';
+  if(/\s(cafe|coffee_shop|bakery|tea_house|cafeteria)\s/.test(ts))return 'coffee';
+  if(/restaurant|food|meal_|diner|bistro|steak_house|pizza/.test(ts))return 'restaurant';
+  if(/store|shop\b|shopping|market|boutique/.test(ts))return 'shopping';
+  if(/spa|sauna|massage|wellness/.test(ts))return 'spa';
+  if(/theater|theatre|stadium|concert|movie|arena|event_venue|opera/.test(ts))return 'event';
+  if(/museum|gallery|tourist_attraction|church|cathedral|monument|landmark|park|castle|palace|historical|zoo|aquarium|bridge|garden/.test(ts))return 'museum';
+  return 'activity'; }
+function placeFromG(p){ const loc=p.location;
+  return {pid:p.id,name:(p.displayName&&p.displayName.text)||p.displayName||'Place',addr:p.formattedAddress||'',url:p.googleMapsURI||'',lat:loc?+loc.lat().toFixed(5):null,lon:loc?+loc.lng().toFixed(5):null,cat:catFromTypes([p.primaryType,...(p.types||[])])}; }
+function savedFor(pid){ return pid&&((D.wishlist||[]).find(w=>w.place&&w.place.pid===pid)||(D.bookings||[]).find(b=>b.place&&b.place.pid===pid)); }
+function shortAddr(a){ const p=(a||'').split(',').map(x=>x.trim()).filter(Boolean); return p.length>2?p.slice(-2,-1)[0].replace(/\b[A-Z]{1,2}\d[\dA-Z]?\s*\d[A-Z]{2}\b|\d{4,5}/g,'').trim():(p[0]||''); }
+function savePlace(pl){
+  const had=savedFor(pl.pid); if(had){ toast('Already saved'); return had; }
+  const w={id:uid(),text:pl.name,cat:pl.cat,note:'',by:meStamp(),place:{pid:pl.pid,addr:pl.addr,url:pl.url}};
+  if(pl.lat!=null)w.geo={lat:pl.lat,lon:pl.lon,q:pl.name,url:pl.url,g:1};
+  D.wishlist=D.wishlist||[]; D.wishlist.push(w); commit(); toast('Saved '+pl.name+' to Ideas'); return w;
+}
+// the pop-up for a place you tapped or found
+function placePop(pl,after){
+  const div=document.createElement('div'); div.className='pop';
+  const had=savedFor(pl.pid);
+  div.innerHTML='<div class="pt">'+esc(pl.name)+'</div><div class="ps">'+esc((TYPES[pl.cat]||TYPES.activity).label)+'</div>'+(pl.addr?'<div class="ps">'+esc(pl.addr)+'</div>':'')+
+    (had?'<div class="ps"><b>★ Saved in Ideas</b></div>':'<button class="pill gold" data-save>★ Save to Ideas</button>')+
+    (pl.url?'<a class="pill" href="'+esc(pl.url)+'" target="_blank" rel="noopener">Open in Google Maps</a>':'');
+  const b=div.querySelector('[data-save]'); if(b)b.onclick=()=>{ const w=savePlace(pl); after&&after(w); };
+  return div;
+}
+function isMapsLink(t){ return /https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.|maps\.)?google\.[a-z.]+\/maps)/i.test(t); }
+// a Google Maps link or shared text → what to search for
+function parseMapsText(t){
+  const u=(t.match(/https?:\/\/\S+/)||[])[0]||''; let q=t.replace(/https?:\/\/\S+/g,' ').replace(/\s+/g,' ').trim(), at=null;
+  if(u){ try{ const x=new URL(u);
+    const m=x.pathname.match(/\/place\/([^/]+)/); if(m&&!q)q=decodeURIComponent(m[1].replace(/\+/g,' '));
+    const qq=x.searchParams.get('q')||x.searchParams.get('query'); if(qq&&!q)q=qq;
+    const ll=(x.pathname+x.search).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/); if(ll)at={lat:+ll[1],lon:+ll[2]};
+  }catch(e){} }
+  return {q,at,url:u};
+}
+async function openPlaceFinder(text){
+  if(!D)return;
+  if(!mapsKeyAny()){ toast('Add your Google Maps key first'); return openMapsKeySetup(); }
+  const places=tripPlaces(D); let near=places[0]||'';
+  const h='<div class="sh"><h2>Save a place</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<form class="inline-add" id="pfF"><input type="search" id="pfIn" placeholder="Name, or paste a Google Maps link" autocomplete="off" enterkeyhint="search" value="'+esc(text||'')+'"><button class="pill dark" style="height:46px">Find</button></form>'+
+    (places.length?'<div class="chips" id="pfC">'+places.map(p=>'<button type="button" aria-pressed="'+(p===near)+'" data-c="'+esc(p)+'">'+esc(p)+'</button>').join('')+'</div>':'')+
+    '<div id="pfR"><div class="note">Search for a shop, pub, restaurant or sight, or paste a link from Google Maps. You can also tap any place on the map to save it.</div></div>';
+  openSheet(h,s=>{
+    const res=s.querySelector('#pfR');
+    const go=async()=>{
+      const raw=s.querySelector('#pfIn').value.trim(); if(!raw)return;
+      const {q,at,url}=parseMapsText(raw);
+      if(!q){ res.innerHTML='<div class="note">That short link doesn’t include the place’s name. In Google Maps, tap <b>Share</b> and choose <b>Copy</b> or <b>Messages</b> so the name comes with it, or just type the name here.</div>'; return; }
+      res.innerHTML='<div class="note"><span class="spin"></span>Searching…</div>';
+      let found=[];
+      try{
+        await loadGoogleMaps(mapsKeyAny());
+        const {Place}=await google.maps.importLibrary('places');
+        const c=at||(near&&D.placeGeo&&D.placeGeo[near]);
+        const req={textQuery:q+(!c&&near&&!url?', '+near:''),fields:PLACE_FIELDS,maxResultCount:url?3:6};
+        if(c)req.locationBias={center:{lat:c.lat,lng:c.lon},radius:url?2000:20000};
+        const {places:ps}=await Promise.race([Place.searchByText(req),new Promise((_,rej)=>setTimeout(()=>rej(new Error('Google didn’t answer. Try again.')),8000))]);
+        found=(ps||[]).map(placeFromG);
+      }catch(e){ res.innerHTML='<div class="note">'+esc(e.message||'Search failed')+'</div>'; return; }
+      if(!found.length){ res.innerHTML='<div class="note">Nothing found. Try adding the area or street.</div>'; return; }
+      res.innerHTML=found.map((pl,i)=>{ const had=savedFor(pl.pid);
+        return '<div class="row">'+icon(pl.cat)+'<div class="rmid"><div class="rt">'+esc(pl.name)+'</div><div class="rs">'+esc([(TYPES[pl.cat]||TYPES.activity).label,pl.addr].filter(Boolean).join(' · '))+'</div></div>'+(had?'<span class="tag">Saved</span>':'<button class="pill gold" data-i="'+i+'">Save</button>')+'</div>'; }).join('');
+      res.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ savePlace(found[+b.dataset.i]); b.outerHTML='<span class="tag">Saved</span>'; });
+    };
+    s.querySelector('#pfF').onsubmit=e=>{ e.preventDefault(); s.querySelector('#pfIn').blur(); go(); };
+    s.querySelectorAll('#pfC [data-c]').forEach(b=>b.onclick=()=>{ near=b.dataset.c; s.querySelectorAll('#pfC [data-c]').forEach(x=>x.setAttribute('aria-pressed',x===b)); if(s.querySelector('#pfIn').value.trim())go(); });
+    if(text)go(); else setTimeout(()=>{ const i=s.querySelector('#pfIn'); i&&i.focus(); },50);
+  });
 }
 function openMapsKeySetup(){
   const h='<div class="sh"><h2>Google Maps key</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
