@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.3';
+const BUILD='Build 2026.12.19 · v2.4';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -595,6 +595,18 @@ function closeSheet(instant){
   el.classList.remove('show'); setTimeout(()=>el.remove(),200);
 }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape')closeSheet(); });
+/* iPhone: with the keyboard up, the first tap on a button only closes the keyboard, the sheet moves,
+   and the tap misses. Act on the tap itself instead, before anything moves. */
+let tapStart=null;
+const TAPPABLE='button,a.btn,a.pill,label.row,.opt';
+document.addEventListener('touchstart',e=>{ const t=e.touches[0]; tapStart=t?{x:t.clientX,y:t.clientY,el:e.target.closest(TAPPABLE)}:null; },{passive:true,capture:true});
+document.addEventListener('touchend',e=>{
+  const ae=document.activeElement, st=tapStart; tapStart=null;
+  if(!st||!st.el||!ae||!/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
+  const t=e.changedTouches[0]; if(!t||Math.abs(t.clientX-st.x)>10||Math.abs(t.clientY-st.y)>10)return;
+  const el=e.target.closest(TAPPABLE); if(el!==st.el||el.disabled||el.contains(ae))return;
+  e.preventDefault(); el.click();
+},{capture:true,passive:false});
 let toastT=0;
 function toast(msg,action,fn){
   let t=$('.toast'); if(t)t.remove();
@@ -998,7 +1010,8 @@ function openYou(){
     bindKeyField(s);
     s.querySelector('#mN').onchange=e=>{ ls.set(ME_KEY,Object.assign(getMe(),{name:e.target.value.trim()})); toast('Saved'); };
     s.querySelector('#yG').onclick=openInboxSetup;
-    const msg=t=>{ const m=s.querySelector('#aM'); if(m)m.textContent=t; };
+    const msg=t=>{ const m=s.querySelector('#aM'); if(m)m.textContent=t; if(t)toast(t); };
+    const pw=s.querySelector('#aP'); if(pw){ pw.setAttribute('enterkeyhint','go'); pw.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=s.querySelector('#aIn'); if(b&&!b.disabled)b.click(); } }; }
     const on=(id,fn)=>{ const b=s.querySelector('#'+id); if(b)b.onclick=fn; };
     // every account button says what it's doing, and the page updates when it's done
     const act=(id,busyText,fn)=>on(id,async()=>{
