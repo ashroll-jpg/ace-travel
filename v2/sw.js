@@ -1,6 +1,6 @@
 /* Ace Travel v2 service worker: the app works with no signal; updates arrive when online. */
-const CACHE='ace2-v5';
-const CORE=['./','./index.html','./app.js?v=5','./manifest.webmanifest','../icon-180.png','../icon-192.png'];
+const CACHE='ace2-v6';
+const CORE=['./','./index.html','./app.js?v=6','./manifest.webmanifest','../icon-180.png','../icon-192.png'];
 self.addEventListener('install',e=>{ self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE).catch(()=>{}))); });
 self.addEventListener('activate',e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('ace2-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });
 self.addEventListener('fetch',e=>{

@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.5';
+const BUILD='Build 2026.12.19 · v2.6';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -627,10 +627,12 @@ function openTripMenu(){
   const h='<div class="sh"><h2>'+esc(D.name||'Trip')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
     '<button class="opt" id="mE"><span class="oi">'+IC.cal+'</span><span><div class="ot">Name and dates</div><div class="os">'+esc(spanLabel(span())||'Not set')+'</div></span></button>'+
     '<button class="opt" id="mS"><span class="oi">'+SVG('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M17 11v6m-3-3h6"/>')+'</span><span><div class="ot">Share</div><div class="os">'+esc(R?R.memberEmails.join(', '):(cloudOn()?'Saving to your account…':'Sign in to share'))+'</div></span></button>'+
+    '<button class="opt" id="mG"><span class="oi">'+IC.map+'</span><span><div class="ot">Google Maps list</div><div class="os">'+(D.gmapsList?'Linked · tap to change':'Link a shared list')+'</div></span></button>'+
     '<button class="btn danger" id="mX">Delete trip</button>';
   openSheet(h,s=>{
     s.querySelector('#mE').onclick=openTripEdit;
     s.querySelector('#mS').onclick=openShare;
+    s.querySelector('#mG').onclick=()=>openGmapsList(true);
     s.querySelector('#mX').onclick=async()=>{
       const R2=fbRemote[D.id], mine=!R2||(fbUser&&R2.owner===fbUser.uid);
       if(!confirm(mine?'Delete “'+(D.name||'this trip')+'” for everyone it’s shared with?':'Leave “'+(D.name||'this trip')+'”? It stays on the other phones.'))return;
@@ -998,9 +1000,10 @@ async function openMap(city){
   const T=D, places=tripPlaces(T);
   const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
   wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
-    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div id="map"></div><div class="map-status" id="mapStatus"><span class="spin"></span>Finding places…</div>';
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div><button class="pill gold" id="mapList" style="height:40px">Our list</button></div><div id="map"></div><div class="map-status" id="mapStatus"><span class="spin"></span>Finding places…</div>';
   document.body.appendChild(wrap); document.body.style.overflow='hidden';
   wrap.querySelector('#mapX').onclick=closeMap;
+  wrap.querySelector('#mapList').onclick=()=>openGmapsList();
   wrap.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ wrap.querySelectorAll('[data-c]').forEach(x=>x.setAttribute('aria-pressed',x===b)); showCity(b.dataset.c); });
   const status=t=>{ const e=$('#mapStatus'); if(e){ e.innerHTML=t; e.hidden=!t; } };
   try{
@@ -1026,11 +1029,13 @@ async function openMap(city){
       const icon=L.divIcon({className:'pin'+(s.idea?' idea':''),html:'<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]});
       const m=L.marker([s.pt.lat,s.pt.lon],{icon,title:s.name}).addTo(mapLayer);
       const gq=encodeURIComponent(s.name+(s.addr?', '+s.addr:(s.city?', '+s.city:'')));
-      const div=document.createElement('div'); div.className='pop';
-      div.innerHTML='<div class="pt">'+esc(s.name)+'</div><div class="ps">'+esc(s.sub)+'</div>'+(s.addr?'<div class="ps">'+esc(s.addr)+'</div>':'')+
-        '<a class="pill gold" href="https://www.google.com/maps/search/?api=1&query='+gq+'" target="_blank" rel="noopener">Open in Google Maps</a><button class="pill">Details</button>';
-      div.querySelector('button').onclick=()=>s.open();
-      m.bindPopup(div,{closeButton:false,minWidth:200});
+      m.bindPopup(()=>{
+        const div=document.createElement('div'); div.className='pop';
+        div.innerHTML='<div class="pt">'+esc(s.name)+'</div><div class="ps">'+esc(s.sub)+'</div>'+(s.addr?'<div class="ps">'+esc(s.addr)+'</div>':'')+
+          '<a class="pill gold" href="https://www.google.com/maps/search/?api=1&query='+gq+'" target="_blank" rel="noopener">Open in Google Maps</a>'+(T.gmapsList?'<div class="ps" style="font-size:12px">Tap <b>Save</b> there to add it to your list</div>':'')+'<button class="pill">Details</button>';
+        div.querySelector('button').onclick=()=>s.open();
+        return div;
+      },{closeButton:false,minWidth:200});
     });
     if(shown.length)mapObj.fitBounds(L.latLngBounds(shown.map(s=>[s.pt.lat,s.pt.lon])).pad(0.25),{maxZoom:15});
     else if(c&&centres[c])mapObj.setView([centres[c].lat,centres[c].lon],13);
@@ -1054,6 +1059,26 @@ async function openMap(city){
   const n=spots.filter(s=>s.pt).length;
   status(missing?n+' on the map · '+missing+' couldn’t be found (add an address to place them)':'');
   setTimeout(()=>{ if(run===mapRun)status(''); },missing?6000:100);
+}
+function openGmapsList(edit){
+  const T=D; if(!T)return;
+  if(T.gmapsList&&!edit){ window.open(T.gmapsList,'_blank','noopener'); return; }
+  const h='<div class="sh"><h2>Your Google Maps list</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="note">Keep one shared list in Google Maps for this trip, and open it from here.</div>'+
+    '<ol class="note" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px">'+
+    '<li>In the Google Maps app, tap <b>You</b> (or <b>Saved</b>), then <b>New list</b>. Name it, e.g. “'+esc(T.name||'Europe Trip')+'”.</li>'+
+    '<li>Open the list, tap <b>Share</b>, turn on <b>Let others edit</b> if you want both of you adding to it, and <b>Copy link</b>.</li>'+
+    '<li>Paste the link below. It’s saved on the trip, so it works on your wife’s phone too.</li></ol>'+
+    '<label class="f">List link<input type="url" id="glU" value="'+esc(T.gmapsList||'')+'" placeholder="https://maps.app.goo.gl/…" autocapitalize="off"></label>'+
+    '<button class="btn" id="glS">Save</button>'+(T.gmapsList?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(T.gmapsList)+'" target="_blank" rel="noopener">Open the list</a>':'')+
+    '<div class="note">To add a spot: tap its pin on the map, <b>Open in Google Maps</b>, then <b>Save</b> and pick this list.</div>';
+  openSheet(h,s=>{
+    s.querySelector('#glS').onclick=()=>{
+      const u=s.querySelector('#glU').value.trim();
+      if(u&&!/^https:\/\/([a-z0-9-]+\.)*(goo\.gl|google\.[a-z.]+)\//i.test(u)){ toast('That should be a Google Maps link'); return; }
+      T.gmapsList=u||undefined; if(!u)delete T.gmapsList; closeSheet(); persist(); toast(u?'List linked for both of you':'List removed');
+    };
+  });
 }
 function closeMap(){ mapRun++; const w=$('#mapWrap'); if(w)w.remove(); if(mapObj){ mapObj.remove(); mapObj=null; } if(!sheetEl)document.body.style.overflow=''; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!sheetEl)closeMap(); });
