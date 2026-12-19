@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.12';
+const BUILD='Build 2026.12.19 · v2.13';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -979,7 +979,8 @@ function mapSpots(){
     if(b.cat==='flight'||isStayDup(b))return;
     const k=keyOf(bookingDate(b)), name=b.title||typeOf(b).label;
     if(!b.address&&b.cat==='train')return;    // a train is a journey, not a spot
-    out.push({name,cat:b.cat||'booking',sub:(b.tentative?'Idea':typeOf(b).label)+(k!=null?' · '+shortDay(k):''),addr:b.address||'',q:b.address||name,idea:!!b.tentative,ref:b,open:()=>openBooking(b)});
+    const m=timeToMin(bookingTime(b));
+    out.push({name,cat:b.cat||'booking',sub:[b.tentative?'Idea':typeOf(b).label,k!=null&&shortDay(k),m<9999&&fmtClock(m)].filter(Boolean).join(' · '),addr:b.address||'',q:b.address||name,idea:!!b.tentative,ref:b,open:()=>openBooking(b)});
   });
   (D.wishlist||[]).forEach(w=>{ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return;
     out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}); });
