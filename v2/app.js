@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.10';
+const BUILD='Build 2026.12.19 · v2.11';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -1028,7 +1028,7 @@ async function openMap(city){
     current=c; if(!mapObj)return;
     mapLayer.clearLayers();
     const shown=spots.filter(s=>s.pt&&(!c||s.city===c));
-    shown.forEach(s=>{
+    spots.filter(s=>s.pt).forEach(s=>{
       const t=TYPES[s.cat]||TYPES.booking;
       const icon=L.divIcon({className:'pin'+(s.idea?' idea':''),html:'<span style="--c:'+t.color+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg></span>',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-16]});
       const m=L.marker([s.pt.lat,s.pt.lon],{icon,title:s.name}).addTo(mapLayer);
@@ -1064,13 +1064,13 @@ async function openMap(city){
     showCity(current,false);
   }
   const queue=need.slice();
-  await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{ while(queue.length&&run===mapRun)await locate(queue.shift()); }));
+  await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{ while(queue.length&&run===mapRun){ const s=queue.shift(); try{ await locate(s); }catch(e){ missing++; } } }));
   if(run!==mapRun)return;
   if(need.length)showCity(current);
   if(changed)persist();
   const n=spots.filter(s=>s.pt).length;
   status(missing?n+' on the map · '+missing+' couldn’t be found (add an address to place them)':'');
-  setTimeout(()=>{ if(run===mapRun)status(''); },missing?6000:100);
+  if(missing)setTimeout(()=>{ if(run===mapRun)status(''); },6000);
 }
 /* ---------------- Google Maps (when a key is set) ---------------- */
 const mapsKey=()=>mapsKeyAny();
@@ -1099,7 +1099,7 @@ async function gfind(q,near,Place){
   try{
     const req={textQuery:q,fields:['displayName','location','formattedAddress','googleMapsURI'],maxResultCount:1};
     if(near)req.locationBias={center:{lat:near.lat,lng:near.lon},radius:30000};
-    const {places}=await Place.searchByText(req);
+    const {places}=await Promise.race([Place.searchByText(req),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),5000))]);
     const p=places&&places[0];
     if(p&&p.location)out={lat:+p.location.lat().toFixed(5),lon:+p.location.lng().toFixed(5),url:p.googleMapsURI||'',addr:p.formattedAddress||''};
   }catch(e){ if(/denied|not authorized|api key|billing/i.test(e.message||''))gmapsFailed='Google Maps: '+e.message; return undefined; }
@@ -1132,7 +1132,7 @@ async function openGMap(city){
   const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,...(cloudStyle?{mapId:mapsMapId()}:{styles:ACE_MAP_STYLE}),disableDefaultUI:true,zoomControl:false,clickableIcons:false,gestureHandling:'greedy'});
   mapObj={remove(){}};
   const info=new InfoWindow({headerDisabled:true});
-  map.addListener('click',()=>info.close());
+  map.addListener('click',()=>{ info.close(); status(''); });
   // city centres (saved on the trip once found)
   const centres={}; let changed=false;
   await Promise.all(places.map(async p=>{ const sv=T.placeGeo[p]; if(sv){ centres[p]=sv; return; } const g=await gfind(p,null,Place); if(g){ centres[p]={lat:g.lat,lon:g.lon}; T.placeGeo[p]=centres[p]; changed=true; } }));
@@ -1158,14 +1158,14 @@ async function openGMap(city){
   }
   function draw(fit){
     markers.forEach(m=>{ if(m.setMap)m.setMap(null); else m.map=null; }); markers=[];
-    const shown=spots.filter(s=>s.pt&&(!current||s.city===current));
-    shown.forEach(s=>{
+    spots.filter(s=>s.pt).forEach(s=>{
       const m=cloudStyle?new AdvancedMarkerElement({map,position:{lat:s.pt.lat,lng:s.pt.lon},content:pinEl(s),title:s.name,gmpClickable:true})
         :new Marker({map,position:{lat:s.pt.lat,lng:s.pt.lon},title:s.name,icon:{url:pinSvg(s),scaledSize:new Size(36,36),anchor:new Point(18,18)},optimized:false});
       m.addListener('click',()=>{ info.setContent(popup(s)); info.open({map,anchor:m}); });
       markers.push(m);
     });
     if(fit===false)return;
+    const shown=spots.filter(s=>s.pt&&(!current||s.city===current));
     if(shown.length>1){ const b=new LatLngBounds(); shown.forEach(s=>b.extend({lat:s.pt.lat,lng:s.pt.lon})); map.fitBounds(b,60); }
     else if(shown.length===1){ map.setCenter({lat:shown[0].pt.lat,lng:shown[0].pt.lon}); map.setZoom(15); }
     else if(current&&centres[current]){ map.setCenter({lat:centres[current].lat,lng:centres[current].lon}); map.setZoom(13); }
@@ -1180,9 +1180,9 @@ async function openGMap(city){
     if(s.addr)g=await gfind(s.name+', '+s.addr,null,Place);
     if(!g){
       const cs=Object.keys(centres);
-      const order=current&&centres[current]?[current,...cs.filter(c=>c!==current)]:cs;
-      for(const c of order){ const h=await gfind(s.q,centres[c],Place); if(h&&kmBetween(h,centres[c])<40){ g=h; break; } }
-      if(!g&&!cs.length)g=await gfind(s.q,null,Place);
+      const hits=await Promise.all(cs.map(c=>gfind(s.q,centres[c],Place).then(h=>h?{h,d:kmBetween(h,centres[c]),c}:null)));
+      const ok=hits.filter(x=>x&&x.d<40).sort((x,y)=>(x.c===current?-1:0)-(y.c===current?-1:0)||x.d-y.d);
+      if(ok.length)g=ok[0].h; else if(!cs.length)g=await gfind(s.q,null,Place);
     }
     if(run!==mapRun)return;
     if(g){ s.pt={lat:g.lat,lon:g.lon}; s.url=g.url; if(!s.addr&&g.addr)s.addr=g.addr; s.city=cityOfPoint(s.pt);
@@ -1192,12 +1192,17 @@ async function openGMap(city){
     draw(false);
   }
   const queue=need.slice();
-  await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{ while(queue.length&&run===mapRun)await locate(queue.shift()); }));
-  if(run!==mapRun)return;
-  if(need.length)draw();
-  if(changed)persist();
-  status(gmapsFailed?esc(gmapsFailed):missing?missing+' couldn’t be found. Add an address to place them.':'');
-  if(!gmapsFailed)setTimeout(()=>{ if(run===mapRun)status(''); },missing?6000:10);
+  try{
+    await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{ while(queue.length&&run===mapRun){ const s=queue.shift(); try{ await locate(s); }catch(e){ missing++; } } }));
+    if(run!==mapRun)return;
+    if(need.length)draw();
+    if(changed)persist();
+  }finally{
+    if(run===mapRun){
+      status(gmapsFailed?esc(gmapsFailed):missing?missing+' couldn’t be found. Add an address to place them.':'');
+      if(!gmapsFailed&&missing)setTimeout(()=>{ if(run===mapRun)status(''); },6000);
+    }
+  }
 }
 function openMapsKeySetup(){
   const h='<div class="sh"><h2>Google Maps key</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
