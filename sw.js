@@ -1,5 +1,5 @@
 /* Ace Travel service worker — bulletproof offline */
-const CACHE='ace-travel-v11';
+const CACHE='ace-travel-v12';
 const CORE=[
   './',
   './index.html',
