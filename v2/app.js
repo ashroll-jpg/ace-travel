@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.1';
+const BUILD='Build 2026.12.19 · v2.2';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -936,7 +936,8 @@ function bindKeyField(s){ const k=s.querySelector('#kIn'); if(k)k.onchange=()=>{
 function openYou(){
   const me=getMe();
   let acct;
-  if(!fbReady)acct='<div class="note">'+(fbStatus==='nosdk'?'Signing in needs a connection.':'<span class="spin"></span>Connecting…')+'</div>';
+  if(!fbReady)acct='<div class="note"><span class="spin"></span>Connecting…</div>';
+  else if(!fbAuth)acct='<div class="note err">Couldn’t load the sign-in service. Check your connection.</div><button class="btn ghost" id="aRetry">Try again</button>';
   else if(!fbUser)acct='<div class="note">Use the same email and password as the classic app.</div><label class="f">Email<input type="email" id="aE" autocomplete="email" autocapitalize="off"></label><label class="f">Password<input type="password" id="aP" autocomplete="current-password"></label>'+
     '<div class="btns"><button class="btn" id="aIn">Sign in</button><button class="btn ghost" id="aNew">Create account</button></div>'+(isStandalone()?'':'<button class="btn ghost" id="aG">Sign in with Google</button>')+'<button class="pill" id="aR" style="align-self:flex-start">Forgot password?</button><div class="note" id="aM"></div>';
   else if(!fbUser.emailVerified)acct='<div class="note">Confirm your email: we sent a link to <b>'+esc(fbUser.email)+'</b>.</div><div class="btns"><button class="btn" id="aV">I’ve confirmed it</button><button class="btn ghost" id="aOut">Sign out</button></div><div class="note" id="aM"></div>';
@@ -954,15 +955,28 @@ function openYou(){
     s.querySelector('#yG').onclick=openInboxSetup;
     const msg=t=>{ const m=s.querySelector('#aM'); if(m)m.textContent=t; };
     const on=(id,fn)=>{ const b=s.querySelector('#'+id); if(b)b.onclick=fn; };
-    on('aIn',async()=>{ try{ await fbAuth.signInWithEmailAndPassword(s.querySelector('#aE').value.trim(),s.querySelector('#aP').value); }catch(e){ msg(authError(e)); } });
-    on('aNew',async()=>{ try{ const c=await fbAuth.createUserWithEmailAndPassword(s.querySelector('#aE').value.trim(),s.querySelector('#aP').value); await c.user.sendEmailVerification(); }catch(e){ msg(authError(e)); } });
-    on('aG',async()=>{ try{ await fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }catch(e){ msg(authError(e)); } });
+    // every account button says what it's doing, and the page updates when it's done
+    const act=(id,busyText,fn)=>on(id,async()=>{
+      const btn=s.querySelector('#'+id), label=btn.innerHTML;
+      if(!fbAuth){ msg('Connecting to the sign-in service… try again in a moment.'); initCloud(); return; }
+      s.querySelectorAll('button').forEach(b=>b.disabled=true); btn.innerHTML='<span class="spin"></span>'+busyText; msg('');
+      try{ await fn(); if(youOpen())openYou(); }
+      catch(e){ msg(authError(e)); }
+      finally{ if(btn.isConnected){ btn.innerHTML=label; s.querySelectorAll('button').forEach(b=>b.disabled=false); } }
+    });
+    const creds=()=>{ const e=s.querySelector('#aE').value.trim(), p=s.querySelector('#aP').value;
+      if(!e||!p)throw {message:'Enter your email and password first.'}; return [e,p]; };
+    act('aIn','Signing in…',async()=>{ const [e,p]=creds(); await fbAuth.signInWithEmailAndPassword(e,p); fbUser=fbAuth.currentUser; toast('Signed in'); });
+    act('aNew','Creating…',async()=>{ const [e,p]=creds(); const c=await fbAuth.createUserWithEmailAndPassword(e,p); fbUser=c.user; await c.user.sendEmailVerification(); toast('Check your email for a link'); });
+    act('aG','Opening Google…',async()=>{ await fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); fbUser=fbAuth.currentUser; toast('Signed in'); });
+    on('aRetry',()=>{ fbReady=false; fbStatus=''; openYou(); initCloud(); });
     on('aR',async()=>{ const e=s.querySelector('#aE').value.trim(); if(!e)return msg('Type your email first.'); try{ await fbAuth.sendPasswordResetEmail(e); msg('Check your email for a reset link.'); }catch(err){ msg(authError(err)); } });
     on('aV',async()=>{ try{ await fbUser.reload(); fbUser=fbAuth.currentUser; await fbUser.getIdToken(true); if(fbUser.emailVerified){ startCloud(); openYou(); } else msg('Not confirmed yet. Tap the link in the email (check spam).'); }catch(e){ msg(authError(e)); } });
     on('aOut',async()=>{ if(!confirm('Sign out? Trips stay on this phone.'))return; stopCloud(); fbBase={}; ls.set(BASE_KEY,{}); await fbAuth.signOut(); openYou(); });
   });
 }
-const authError=e=>({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/invalid-login-credentials':'Wrong email or password.','auth/user-not-found':'No account with that email yet.','auth/too-many-requests':'Too many tries. Wait a minute.','auth/network-request-failed':'Couldn’t reach the sign-in service.','auth/email-already-in-use':'There’s already an account with that email. Sign in instead.','auth/weak-password':'Use at least 6 characters.','auth/invalid-email':'That email doesn’t look right.'}[e&&e.code]||('Couldn’t do that ('+((e&&(e.code||e.message))||'error')+')'));
+const youOpen=()=>!!(sheetEl&&sheetEl.querySelector('#mN'));
+const authError=e=>(e&&!e.code&&e.message&&!/firebase/i.test(e.message))?e.message:({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/invalid-login-credentials':'Wrong email or password.','auth/user-not-found':'No account with that email yet.','auth/too-many-requests':'Too many tries. Wait a minute.','auth/network-request-failed':'Couldn’t reach the sign-in service.','auth/email-already-in-use':'There’s already an account with that email. Sign in instead.','auth/weak-password':'Use at least 6 characters.','auth/invalid-email':'That email doesn’t look right.'}[e&&e.code]||('Couldn’t do that ('+((e&&(e.code||e.message))||'error')+')'));
 
 /* ---------------- Firebase sync (same documents and merge as the classic app) ---------------- */
 const FB_CFG={apiKey:'AIzaSyCUVxOUnq4P3nYbW2FctcOY4vtarAhklxo',authDomain:'ace-travel-35504.firebaseapp.com',projectId:'ace-travel-35504',
@@ -974,14 +988,19 @@ let fbBase=ls.get(BASE_KEY,{})||{};
 const myEmail=()=>((fbUser&&fbUser.email)||'').toLowerCase();
 const cloudOn=()=>!!(fbDb&&fbUser&&fbUser.emailVerified);
 function loadScript(src){ return new Promise((res,rej)=>{ const el=document.createElement('script'); el.src=src; el.onload=res; el.onerror=()=>rej(new Error('Couldn’t load '+src)); document.head.appendChild(el); }); }
-async function initCloud(){
+let fbLoading=null;
+function initCloud(){ if(fbAuth)return Promise.resolve(); return fbLoading||(fbLoading=initCloud2().finally(()=>{ fbLoading=null; })); }
+async function initCloud2(){
   if(fbAuth)return;
   try{
-    if(!window.firebase){ const b='https://www.gstatic.com/firebasejs/'+FB_VER+'/'; await loadScript(b+'firebase-app-compat.js'); await loadScript(b+'firebase-auth-compat.js'); await loadScript(b+'firebase-firestore-compat.js'); }
+    const b='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+    if(!window.firebase)await loadScript(b+'firebase-app-compat.js');
+    if(!firebase.auth)await loadScript(b+'firebase-auth-compat.js');
+    if(!firebase.firestore)await loadScript(b+'firebase-firestore-compat.js');
     if(!firebase.apps.length)firebase.initializeApp(FB_CFG);
     fbAuth=firebase.auth(); fbDb=firebase.firestore();
-    fbAuth.onAuthStateChanged(u=>{ fbUser=u; fbReady=true; if(cloudOn())startCloud(); else stopCloud(); if(!sheetEl)render(); });
-  }catch(e){ fbStatus='nosdk'; fbReady=true; }
+    fbAuth.onAuthStateChanged(u=>{ fbUser=u; fbReady=true; if(cloudOn())startCloud(); else stopCloud(); if(!sheetEl)render(); else if(youOpen())openYou(); });
+  }catch(e){ fbStatus='nosdk'; fbReady=true; fbAuth=null; if(youOpen())openYou(); }
 }
 window.addEventListener('online',()=>{ if(!fbAuth)initCloud(); else scheduleCloud(300); refreshInbox(); });
 const syncTrip=t=>JSON.parse(JSON.stringify(t,(k,v)=>(k==='docs'||k.charAt(0)==='_')?undefined:v));
