@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.6';
+const BUILD='Build 2026.12.19 · v2.7';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -974,15 +974,15 @@ async function geo(q,near){
 function mapSpots(){
   const out=[];
   stays().forEach(s=>{ const hb=hotelBookingFor(s.L)||{}; const addr=s.L.address||hb.address||'';
-    out.push({name:s.L.name||'Stay',cat:'hotel',sub:'Stay · '+shortDay(s.ci)+(s.co?' – '+shortDay(s.co):''),addr,q:addr||s.L.name,open:()=>openStay(s.L)}); });
+    out.push({name:s.L.name||'Stay',cat:'hotel',sub:'Stay · '+shortDay(s.ci)+(s.co?' – '+shortDay(s.co):''),addr,q:addr||s.L.name,ref:s.L,open:()=>openStay(s.L)}); });
   (D.bookings||[]).forEach(b=>{
     if(b.cat==='flight'||isStayDup(b))return;
     const k=keyOf(bookingDate(b)), name=b.title||typeOf(b).label;
     if(!b.address&&b.cat==='train')return;    // a train is a journey, not a spot
-    out.push({name,cat:b.cat||'booking',sub:(b.tentative?'Idea':typeOf(b).label)+(k!=null?' · '+shortDay(k):''),addr:b.address||'',q:b.address||name,idea:!!b.tentative,open:()=>openBooking(b)});
+    out.push({name,cat:b.cat||'booking',sub:(b.tentative?'Idea':typeOf(b).label)+(k!=null?' · '+shortDay(k):''),addr:b.address||'',q:b.address||name,idea:!!b.tentative,ref:b,open:()=>openBooking(b)});
   });
   (D.wishlist||[]).forEach(w=>{ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return;
-    out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,open:()=>openIdea(w)}); });
+    out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}); });
   return out;
 }
 function openMapPicker(){
@@ -1011,16 +1011,18 @@ async function openMap(city){
   }catch(e){ status('The map needs a connection the first time.'); return; }
   if(!$('#mapWrap'))return;
   mapObj=L.map('map',{zoomControl:false,attributionControl:true}).setView([51.5,-0.12],4);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'}).addTo(mapObj);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(mapObj);
   mapLayer=L.layerGroup().addTo(mapObj);
   const run=++mapRun;
-  // city centres first, then every spot near one of them
-  const centres={};
-  for(const p of places){ const g=await geo(p); if(g)centres[p]=g; }
+  // city centres: saved on the trip once found, so both phones have them
+  const centres={}; T.placeGeo=T.placeGeo||{}; let changed=false;
+  await Promise.all(places.map(async p=>{ const sv=T.placeGeo[p]; if(sv){ centres[p]=sv; return; } const g=await geo(p); if(g){ centres[p]={lat:+g.lat.toFixed(5),lon:+g.lon.toFixed(5)}; T.placeGeo[p]=centres[p]; changed=true; } }));
   const spots=mapSpots(); let missing=0;
   const cityOfPoint=pt=>{ let best='',d=1e9; Object.keys(centres).forEach(c=>{ const k=kmBetween(pt,centres[c]); if(k<d){ d=k; best=c; } }); return d<60?best:''; };
+  // spots found before (on either phone) go straight on the map
+  spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.city=cityOfPoint(s.pt); } });
   let current=city;
-  function showCity(c){
+  function showCity(c,fit){
     current=c; if(!mapObj)return;
     mapLayer.clearLayers();
     const shown=spots.filter(s=>s.pt&&(!c||s.city===c));
@@ -1037,25 +1039,33 @@ async function openMap(city){
         return div;
       },{closeButton:false,minWidth:200});
     });
+    if(fit===false)return;
     if(shown.length)mapObj.fitBounds(L.latLngBounds(shown.map(s=>[s.pt.lat,s.pt.lon])).pad(0.25),{maxZoom:15});
     else if(c&&centres[c])mapObj.setView([centres[c].lat,centres[c].lon],13);
     else if(Object.keys(centres).length)mapObj.fitBounds(L.latLngBounds(Object.values(centres).map(g=>[g.lat,g.lon])).pad(0.3));
   }
   showCity(current);
-  for(let i=0;i<spots.length;i++){
-    if(run!==mapRun)return;
-    const s=spots[i];
-    status('<span class="spin"></span>Finding places… '+(i+1)+' of '+spots.length);
-    let pt=null;
-    if(s.addr)pt=await geo(s.addr);
-    if(!pt){ // a name without an address: look near each city on the trip
-      const order=current&&centres[current]?[current,...Object.keys(centres).filter(c=>c!==current)]:Object.keys(centres);
-      for(const c of order){ const g=await geo(s.q,centres[c]); if(g&&kmBetween(g,centres[c])<40){ pt=g; break; } }
-      if(!pt&&!order.length&&s.addr===''){ pt=await geo(s.q); }
+  // the rest: several lookups at once
+  const need=spots.filter(s=>!s.pt); let done=0;
+  if(need.length)status('<span class="spin"></span>Finding '+need.length+' place'+(need.length===1?'':'s')+'…');
+  async function locate(s){
+    let pt=s.addr?await geo(s.addr):null;
+    if(!pt){ // a name without an address: look near each city at once, keep the nearest match
+      const cs=Object.keys(centres);
+      const hits=await Promise.all(cs.map(c=>geo(s.q,centres[c]).then(g=>g?{g,d:kmBetween(g,centres[c]),c}:null)));
+      const ok=hits.filter(h=>h&&h.d<40).sort((x,y)=>(x.c===current?-1:0)-(y.c===current?-1:0)||x.d-y.d);
+      if(ok.length)pt=ok[0].g; else if(!cs.length)pt=await geo(s.q);
     }
-    if(pt){ s.pt=pt; s.city=cityOfPoint(pt); } else missing++;
-    if(i%3===2||i===spots.length-1)showCity(current);
+    if(run!==mapRun)return;
+    if(pt){ s.pt=pt; s.city=cityOfPoint(pt); if(s.ref){ s.ref.geo={lat:+pt.lat.toFixed(5),lon:+pt.lon.toFixed(5),q:s.q}; changed=true; } } else missing++;
+    done++; status('<span class="spin"></span>Finding places… '+done+' of '+need.length);
+    showCity(current,false);
   }
+  const queue=need.slice();
+  await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{ while(queue.length&&run===mapRun)await locate(queue.shift()); }));
+  if(run!==mapRun)return;
+  if(need.length)showCity(current);
+  if(changed)persist();
   const n=spots.filter(s=>s.pt).length;
   status(missing?n+' on the map · '+missing+' couldn’t be found (add an address to place them)':'');
   setTimeout(()=>{ if(run===mapRun)status(''); },missing?6000:100);
