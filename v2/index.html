@@ -123,7 +123,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:80
 .nav .plus svg{width:26px;height:26px}
 
 /* sheets */
-.sheet-bg{position:fixed;inset:0;background:rgba(43,42,34,.35);z-index:50;display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .18s}
+.sheet-bg{position:fixed;inset:0;background:rgba(43,42,34,.35);z-index:70;display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .18s}
 .sheet-bg.show{opacity:1}
 .sheet{width:100%;max-width:560px;max-height:calc(100% - 40px - var(--safe-t));background:var(--bg);border-radius:24px 24px 0 0;padding:10px 20px calc(20px + var(--safe-b));overflow-y:auto;-webkit-overflow-scrolling:touch;transform:translateY(30px);transition:transform .2s;display:flex;flex-direction:column;gap:12px}
 .sheet-bg.show .sheet{transform:none}
@@ -159,6 +159,22 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:80
 pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;overflow:auto;max-height:200px;white-space:pre}
 .ideas-tools{display:flex;flex-direction:column;gap:8px}
 .link{color:var(--blue);font-weight:700;text-decoration:none}
+/* map */
+.map-wrap{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column}
+.map-top{display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-t)) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.map-top .chips{flex:1;min-width:0}
+#map{flex:1;background:#EFE9DA}
+.map-status{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(20px + var(--safe-b));background:var(--olive);color:var(--bg);padding:9px 14px;border-radius:14px;font-size:13px;font-weight:700;z-index:500;max-width:calc(100% - 32px);text-align:center}
+.pin span{display:grid;place-items:center;width:34px;height:34px;border-radius:17px;background:var(--c);color:#fff;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.pin.idea span{background:#fff;color:var(--c);border:2.5px dashed var(--c)}
+.pin svg{width:17px;height:17px}
+.pop{display:flex;flex-direction:column;gap:6px;font-family:Nunito,system-ui,sans-serif}
+.pop .pt{font-size:16px;font-weight:800;color:var(--olive)}
+.pop .ps{font-size:13px;font-weight:600;color:var(--muted)}
+.pop .pill{display:grid;place-items:center;text-decoration:none;height:38px;width:100%}
+.pop a.pill.gold{color:var(--olive)}
+.leaflet-popup-content-wrapper{border-radius:16px;background:var(--bg)}
+.leaflet-popup-tip{background:var(--bg)}
 @media (prefers-reduced-motion:reduce){.sheet,.sheet-bg{transition:none}}
 </style>
 </head>
@@ -173,6 +189,6 @@ pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);bord
   <button id="navYou" onclick="openYou()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>You</button>
 </nav>
 <input type="file" id="fileIn" accept="application/pdf,image/*" multiple hidden>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
