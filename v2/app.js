@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.11';
+const BUILD='Build 2026.12.19 · v2.12';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -974,7 +974,7 @@ async function geo(q,near){
 function mapSpots(){
   const out=[];
   stays().forEach(s=>{ const hb=hotelBookingFor(s.L)||{}; const addr=s.L.address||hb.address||'';
-    out.push({name:s.L.name||'Stay',cat:'hotel',sub:'Stay · '+shortDay(s.ci)+(s.co?' – '+shortDay(s.co):''),addr,q:addr||s.L.name,ref:s.L,open:()=>openStay(s.L)}); });
+    out.push({name:s.L.name||'Stay',cat:'hotel',sub:'Stay · '+shortDay(s.ci)+(s.co?' – '+shortDay(s.co):''),addr,q:addr||s.L.name,ref:s.L,ci:s.ci,co:s.co,open:()=>openStay(s.L)}); });
   (D.bookings||[]).forEach(b=>{
     if(b.cat==='flight'||isStayDup(b))return;
     const k=keyOf(bookingDate(b)), name=b.title||typeOf(b).label;
@@ -984,6 +984,11 @@ function mapSpots(){
   (D.wishlist||[]).forEach(w=>{ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return;
     out.push({name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}); });
   return out;
+}
+// the hotel to centre a city on: tonight's, else the next one, else the first
+function cityHotel(spots,c){
+  const hs=spots.filter(s=>s.pt&&s.cat==='hotel'&&s.ci!=null&&s.city===c).sort((a,b)=>a.ci-b.ci); if(!hs.length)return null;
+  const t=today0(); return hs.find(s=>t>=s.ci&&t<(s.co||s.ci+DAY))||hs.find(s=>s.ci>=t)||hs[0];
 }
 function openMapPicker(){
   const places=tripPlaces(D);
@@ -1042,6 +1047,8 @@ async function openMap(city){
       },{closeButton:false,minWidth:200});
     });
     if(fit===false)return;
+    const h=c&&cityHotel(spots,c);
+    if(h){ mapObj.setView([h.pt.lat,h.pt.lon],14); return; }
     if(shown.length)mapObj.fitBounds(L.latLngBounds(shown.map(s=>[s.pt.lat,s.pt.lon])).pad(0.25),{maxZoom:15});
     else if(c&&centres[c])mapObj.setView([centres[c].lat,centres[c].lon],13);
     else if(Object.keys(centres).length)mapObj.fitBounds(L.latLngBounds(Object.values(centres).map(g=>[g.lat,g.lon])).pad(0.3));
@@ -1165,6 +1172,8 @@ async function openGMap(city){
       markers.push(m);
     });
     if(fit===false)return;
+    const h=current&&cityHotel(spots,current);
+    if(h){ map.setCenter({lat:h.pt.lat,lng:h.pt.lon}); map.setZoom(14); return; }
     const shown=spots.filter(s=>s.pt&&(!current||s.city===current));
     if(shown.length>1){ const b=new LatLngBounds(); shown.forEach(s=>b.extend({lat:s.pt.lat,lng:s.pt.lon})); map.fitBounds(b,60); }
     else if(shown.length===1){ map.setCenter({lat:shown[0].pt.lat,lng:shown[0].pt.lon}); map.setZoom(15); }
