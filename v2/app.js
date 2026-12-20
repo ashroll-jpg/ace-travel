@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.16';
+const BUILD='Build 2026.12.19 · v2.17';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -1171,7 +1171,7 @@ async function openGMap(city){
     const n={}; spots.forEach(s=>{ if(s.cat!=='hotel'&&s.pt)n[s.cat]=(n[s.cat]||0)+1; });
     const ks=Object.keys(n).sort((a,b)=>n[b]-n[a]); if(catF&&!ks.includes(catF))catF='';
     const el=wrap.querySelector('#mapCats');
-    el.innerHTML=ks.length>1?['',...ks].map(k=>'<button aria-pressed="'+(k===catF)+'" data-k="'+k+'">'+esc(k?(TYPES[k]||TYPES.booking).label:'Everything')+'</button>').join(''):'';
+    el.innerHTML=ks.length>1?['',...ks].map(k=>{ const t=TYPES[k]||TYPES.booking; return '<button aria-pressed="'+(k===catF)+'" data-k="'+k+'"'+(k?' style="--c:'+t.color+'"':'')+'>'+(k?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg>':'')+esc(k?t.label:'Everything')+'</button>'; }).join(''):'';
     el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ catF=b.dataset.k; el.querySelectorAll('[data-k]').forEach(x=>x.setAttribute('aria-pressed',x===b)); info.close(); draw(); });
   }
   const walk=km=>km<2.5?Math.max(1,Math.round(km*13))+' min walk':(km<10?km.toFixed(1):Math.round(km))+' km';
@@ -1535,10 +1535,11 @@ function cloudReplace(trips){
 function startCloud(){
   if(fbUnsub||!cloudOn())return;
   fbStatus='syncing';
-  fbUnsub=fbDb.collection('trips').where('memberEmails','array-contains',myEmail()).onSnapshot(snap=>{
-    const r={}; snap.forEach(d=>{ const x=d.data(); try{ r[d.id]={trip:JSON.parse(x.json),memberEmails:x.memberEmails||[],owner:x.owner}; }catch(e){} });
-    fbRemote=r; fbStatus='ok'; applyRemote(); scheduleCloud(300);
-  },err=>{ fbStatus='error'; fbErr=err.message||String(err); });
+  fbUnsub=fbDb.collection('trips').where('memberEmails','array-contains',myEmail()).onSnapshot(gotTrips,err=>{ fbStatus='error'; fbErr=err.message||String(err); });
+}
+function gotTrips(snap){
+  const r={}; snap.forEach(d=>{ const x=d.data(); try{ r[d.id]={trip:JSON.parse(x.json),memberEmails:x.memberEmails||[],owner:x.owner}; }catch(e){} });
+  fbRemote=r; fbStatus='ok'; applyRemote(); scheduleCloud(300);
 }
 function stopCloud(){ if(fbUnsub){ fbUnsub(); fbUnsub=null; } fbRemote={}; }
 function applyRemote(){
@@ -1604,3 +1605,34 @@ async function checkUpdate(){
     if(lastTag&&tag&&tag!==lastTag&&!sheetEl)location.reload(); lastTag=tag||lastTag; }catch(e){}
 }
 checkUpdate();
+
+/* ---- pull down to refresh: fresh trips from the cloud, and a new app version if there is one ---- */
+async function refreshNow(){
+  const t0=Date.now();
+  try{
+    if(cloudOn()){
+      gotTrips(await fbDb.collection('trips').where('memberEmails','array-contains',myEmail()).get({source:'server'}));
+      if(!fbUnsub)startCloud();
+    }
+    await checkUpdate();
+    if(!sheetEl)render();
+    toast('Up to date');
+  }catch(e){ toast('Couldn’t refresh. Check your connection.'); }
+  const wait=700-(Date.now()-t0); if(wait>0)await new Promise(r=>setTimeout(r,wait));
+}
+(function(){
+  const ind=document.createElement('div'); ind.className='ptr'; ind.innerHTML='<span class="spin"></span>'; document.body.appendChild(ind);
+  let y0=null, busy=false;
+  const top0=()=>(document.scrollingElement||document.documentElement).scrollTop<=0;
+  const can=()=>!busy&&!sheetEl&&!document.getElementById('mapWrap')&&top0();
+  const place=(d,o)=>{ ind.style.transform='translate(-50%,'+d+'px)'; ind.style.opacity=o; };
+  addEventListener('touchstart',e=>{ y0=can()&&e.touches.length===1?e.touches[0].clientY:null; },{passive:true});
+  addEventListener('touchmove',e=>{ if(y0==null)return; const dy=e.touches[0].clientY-y0;
+    if(dy<=0||!top0()){ place(0,0); ind.classList.remove('ready'); return; }
+    const d=Math.min(96,dy*.5); place(d,Math.min(1,d/50)); ind.querySelector('.spin').style.transform='rotate('+(d*5)+'deg)'; ind.classList.toggle('ready',d>=64); },{passive:true});
+  const end=()=>{ if(y0==null)return; y0=null; const go=ind.classList.contains('ready'); ind.classList.remove('ready');
+    if(!go){ place(0,0); return; }
+    busy=true; ind.classList.add('busy'); place(64,1);
+    refreshNow().finally(()=>{ busy=false; ind.classList.remove('busy'); place(0,0); }); };
+  addEventListener('touchend',end,{passive:true}); addEventListener('touchcancel',end,{passive:true});
+})();
