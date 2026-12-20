@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.14';
+const BUILD='Build 2026.12.19 · v2.15';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -27,6 +27,7 @@ const IC={
   idea:SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>'),
   cal:SVG('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   map:SVG('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>'),
+  list:SVG('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
   pin:SVG('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
 };
 const TYPES={
@@ -1125,10 +1126,11 @@ async function openGMap(city){
   const T=D, places=tripPlaces(T), key=mapsKeyAny();
   const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
   wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
-    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div><button class="pill gold" id="mapList" style="height:40px">Our list</button></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div>';
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div><button class="pill gold" id="mapList" style="height:40px">Our list</button></div><div class="map-cats"><div class="chips" id="mapCats"></div><button class="pill" id="mapShow" style="height:36px">'+IC.list+'List</button></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div>';
   document.body.appendChild(wrap); document.body.style.overflow='hidden';
   wrap.querySelector('#mapX').onclick=closeMap;
   wrap.querySelector('#mapList').onclick=()=>openGmapsList();
+  wrap.querySelector('#mapShow').onclick=()=>showList();
   const status=t=>{ const e=$('#mapStatus'); if(e){ e.innerHTML=t; e.hidden=!t; } };
   const run=++mapRun;
   let Map,AdvancedMarkerElement,Marker,Place,InfoWindow,LatLngBounds,Size,Point;
@@ -1162,7 +1164,29 @@ async function openGMap(city){
   const cityOfPoint=pt=>{ let best='',d=1e9; Object.keys(centres).forEach(c=>{ const k=kmBetween(pt,centres[c]); if(k<d){ d=k; best=c; } }); return d<60?best:''; };
   // found before by Google (on either phone): straight on the map
   spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.g&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.url=g.url||''; s.city=cityOfPoint(s.pt); } });
-  let current=city, markers=[];
+  let current=city, markers=[], catF='';
+  // hotels always stay on the map, whatever the filter
+  const fits=s=>s.cat==='hotel'||!catF||s.cat===catF;
+  function cats(){
+    const n={}; spots.forEach(s=>{ if(s.cat!=='hotel'&&s.pt)n[s.cat]=(n[s.cat]||0)+1; });
+    const ks=Object.keys(n).sort((a,b)=>n[b]-n[a]); if(catF&&!ks.includes(catF))catF='';
+    const el=wrap.querySelector('#mapCats');
+    el.innerHTML=ks.length>1?['',...ks].map(k=>'<button aria-pressed="'+(k===catF)+'" data-k="'+k+'">'+esc(k?(TYPES[k]||TYPES.booking).label:'Everything')+'</button>').join(''):'';
+    el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{ catF=b.dataset.k; el.querySelectorAll('[data-k]').forEach(x=>x.setAttribute('aria-pressed',x===b)); info.close(); draw(); });
+  }
+  const walk=km=>km<2.5?Math.max(1,Math.round(km*13))+' min walk':(km<10?km.toFixed(1):Math.round(km))+' km';
+  function showList(){
+    const inCity=s=>!current||s.city===current;
+    const list=spots.filter(s=>s.pt&&s.cat!=='hotel'&&fits(s)&&inCity(s)).map(s=>{ const h=cityHotel(spots,s.city); return {s,d:h?kmBetween(s.pt,h.pt):null}; })
+      .sort((a,b)=>(a.d==null)-(b.d==null)||(a.d||0)-(b.d||0)||a.s.name.localeCompare(b.s.name));
+    const ttl=(catF?(TYPES[catF]||TYPES.booking).label:'Places')+(current?' in '+current:'');
+    let h='<div class="sh"><h2>'+esc(ttl)+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
+    if(!list.length)h+='<div class="note">Nothing here yet. Tap a place on the map to save it.</div>';
+    else if(list.some(x=>x.d!=null))h+='<div class="note">Closest to your hotel first.</div>';
+    list.forEach((x,i)=>{ h+='<button class="row" data-i="'+i+'">'+icon(x.s.cat)+'<div class="rmid"><div class="rt">'+esc(x.s.name)+(x.s.saved?' <span class="star">★</span>':'')+'</div><div class="rs">'+esc([x.s.sub,x.d!=null&&walk(x.d)+' from hotel'].filter(Boolean).join(' · '))+'</div></div>'+IC.pin.replace('<svg','<svg style="width:20px;height:20px;color:var(--muted);flex-shrink:0"')+'</button>'; });
+    openSheet(h,sh=>sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const s=list[+b.dataset.i].s; closeSheet();
+      map.setCenter({lat:s.pt.lat,lng:s.pt.lon}); map.setZoom(16); if(s.m){ info.setContent(popup(s)); info.open({map,anchor:s.m}); } }));
+  }
   function pinSvg(s){ const t=TYPES[s.cat]||TYPES.booking;
     if(s.saved){ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="18" cy="22" r="15" fill="#fff" stroke="'+t.color+'" stroke-width="2.5"/><g transform="translate(9.5 13.5) scale(.71)" fill="none" stroke="'+t.color+'" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</g><circle cx="31" cy="9" r="8" fill="#E3B24C" stroke="#fff" stroke-width="1.5"/><path d="M31 4.2l1.4 2.9 3.2.4-2.3 2.2.6 3.1-2.9-1.5-2.9 1.5.6-3.1-2.3-2.2 3.2-.4z" fill="#fff"/></svg>';
       return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg); }
@@ -1182,16 +1206,21 @@ async function openGMap(city){
   }
   function draw(fit){
     markers.forEach(m=>{ if(m.setMap)m.setMap(null); else m.map=null; }); markers=[];
-    spots.filter(s=>s.pt).forEach(s=>{
+    cats();
+    spots.forEach(s=>{ s.m=null; });
+    spots.filter(s=>s.pt&&fits(s)).forEach(s=>{
       const m=cloudStyle?new AdvancedMarkerElement({map,position:{lat:s.pt.lat,lng:s.pt.lon},content:pinEl(s),title:s.name,gmpClickable:true})
         :new Marker({map,position:{lat:s.pt.lat,lng:s.pt.lon},title:s.name,icon:s.saved?{url:pinSvg(s),scaledSize:new Size(40,40),anchor:new Point(18,22)}:{url:pinSvg(s),scaledSize:new Size(36,36),anchor:new Point(18,18)},optimized:false});
       m.addListener('click',()=>{ info.setContent(popup(s)); info.open({map,anchor:m}); });
-      markers.push(m);
+      s.m=m; markers.push(m);
     });
     if(fit===false)return;
     const h=current&&cityHotel(spots,current);
+    // filtering in a city: fit the hotel plus the matches
+    if(h&&catF){ const ms=spots.filter(s=>s.pt&&s.city===current&&s.cat===catF);
+      if(ms.length){ const b=new LatLngBounds(); [h,...ms].forEach(s=>b.extend({lat:s.pt.lat,lng:s.pt.lon})); map.fitBounds(b,70); return; } }
     if(h){ map.setCenter({lat:h.pt.lat,lng:h.pt.lon}); map.setZoom(14); return; }
-    const shown=spots.filter(s=>s.pt&&(!current||s.city===current));
+    const shown=spots.filter(s=>s.pt&&fits(s)&&(!current||s.city===current));
     if(shown.length>1){ const b=new LatLngBounds(); shown.forEach(s=>b.extend({lat:s.pt.lat,lng:s.pt.lon})); map.fitBounds(b,60); }
     else if(shown.length===1){ map.setCenter({lat:shown[0].pt.lat,lng:shown[0].pt.lon}); map.setZoom(15); }
     else if(current&&centres[current]){ map.setCenter({lat:centres[current].lat,lng:centres[current].lon}); map.setZoom(13); }
