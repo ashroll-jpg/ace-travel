@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.15';
+const BUILD='Build 2026.12.19 · v2.16';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -1015,7 +1015,7 @@ async function openMap(city){
   const T=D, places=tripPlaces(T);
   const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
   wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
-    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div><button class="pill gold" id="mapList" style="height:40px">Our list</button></div><div id="map"></div><div class="map-status" id="mapStatus"><span class="spin"></span>Finding places…</div><button class="pill gold map-upgrade" id="mapUp">Use Google Maps</button>';
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div id="map"></div><div class="map-status" id="mapStatus"><span class="spin"></span>Finding places…</div><div class="map-bot"><button class="btn ghost" id="mapList">'+IC.map.replace('<svg','<svg class="bi"')+'Google bookmarks</button></div><button class="pill gold map-upgrade" id="mapUp">Use Google Maps</button>';
   document.body.appendChild(wrap); document.body.style.overflow='hidden';
   wrap.querySelector('#mapX').onclick=closeMap;
   wrap.querySelector('#mapList').onclick=()=>openGmapsList();
@@ -1126,7 +1126,7 @@ async function openGMap(city){
   const T=D, places=tripPlaces(T), key=mapsKeyAny();
   const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
   wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
-    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div><button class="pill gold" id="mapList" style="height:40px">Our list</button></div><div class="map-cats"><div class="chips" id="mapCats"></div><button class="pill" id="mapShow" style="height:36px">'+IC.list+'List</button></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div>';
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div class="map-cats"><div class="chips" id="mapCats"></div></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div><div class="map-bot"><button class="btn gold" id="mapShow">'+IC.list.replace('<svg','<svg class="bi"')+'List of places</button><button class="btn ghost" id="mapList">'+IC.map.replace('<svg','<svg class="bi"')+'Google bookmarks</button></div>';
   document.body.appendChild(wrap); document.body.style.overflow='hidden';
   wrap.querySelector('#mapX').onclick=closeMap;
   wrap.querySelector('#mapList').onclick=()=>openGmapsList();
