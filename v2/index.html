@@ -185,6 +185,14 @@ pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);bord
 .pin.idea span{background:#fff;color:var(--c);border:2.5px dashed var(--c)}
 .pin svg{width:17px;height:17px}
 .pin.saved{position:relative}
+.pop-row{display:flex;gap:6px}.pop-row .pill{flex:1}
+.tr-intro{font-size:15px;color:var(--ink);line-height:1.4}
+.tr-card{background:var(--gold-soft);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.tr-card .pill{height:40px;display:grid;place-items:center;text-decoration:none}
+.tr-h{font-weight:800;color:var(--gold-ink);display:flex;align-items:center;gap:7px}.tr-h svg{width:18px;height:18px;flex-shrink:0}
+.tr-p{font-size:14px;line-height:1.45;color:var(--ink)}
+.tr-sec{display:flex;flex-direction:column;gap:4px}
+.tr-ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;color:var(--ink)}
 .pin.saved span{background:#fff;color:var(--c);border:2.5px solid var(--c)}
 .pin.saved::after{content:'★';position:absolute;top:-6px;right:-6px;width:17px;height:17px;border-radius:9px;background:var(--gold);color:#fff;font-size:11px;line-height:17px;text-align:center;border:1.5px solid #fff}
 .star{color:var(--gold-deep);font-size:13px}
@@ -212,6 +220,6 @@ input[type=search]{-webkit-appearance:none;appearance:none}
   <button id="navYou" onclick="openYou()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>You</button>
 </nav>
 <input type="file" id="fileIn" accept="application/pdf,image/*" multiple hidden>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
