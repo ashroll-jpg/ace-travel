@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.17';
+const BUILD='Build 2026.12.19 · v2.18';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -19,6 +19,8 @@ const isStandalone=()=>(window.matchMedia&&matchMedia('(display-mode: standalone
 const SVG=(p,extra)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'+(extra||'')+'>'+p+'</svg>';
 const IC={
   back:SVG('<path d="M15 18l-6-6 6-6"/>'),
+  bus:SVG('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M8.5 13.5h.01M15.5 13.5h.01M8 17l-1.5 3M16 17l1.5 3"/>'),
+  plane:SVG('<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>'),
   more:SVG('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
   ask:SVG('<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/>'),
   mail:SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
@@ -218,7 +220,7 @@ function render(){
   const tabs=[showNext&&['next','Next up'],['plan','Plan'],['ideas','Ideas'+(ideaN?' · '+ideaN:'')],['bookings','Bookings']].filter(Boolean);
   app.innerHTML=
     '<div class="topbar"><button class="circ" aria-label="All trips" onclick="goHome()">'+IC.back+'</button>'+
-    '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ" aria-label="Map" onclick="openMapPicker()">'+IC.map+'</button><button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
+    '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ" aria-label="Map" onclick="openMapPicker()">'+IC.map+'</button>'+(transitCities().length?'<button class="circ" aria-label="Getting around" onclick="openTransit()">'+IC.bus+'</button>':'')+'<button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
     '<div class="title"><h1>'+esc(D.name||'Untitled trip')+'</h1><div class="sub"><span>'+esc(st.sp?spanLabel(st.sp):'No dates yet')+'</span>'+(st.text&&st.kind!=='after'?'<span class="chip'+(st.kind==='during'?' olive':'')+'">'+esc(st.text)+'</span>':'')+'</div></div>'+
     '<div class="tabs" role="tablist">'+tabs.map(t=>'<button role="tab" aria-selected="'+(VIEW===t[0])+'" onclick="setView(\''+t[0]+'\')">'+esc(t[1])+'</button>').join('')+'</div>'+
     '<section class="view" id="view"></section>';
@@ -410,7 +412,7 @@ function openIdea(w){
     '<label class="f">Idea<input type="text" id="iT" value="'+esc(w.text)+'"></label>'+
     '<label class="f">Kind<select id="iC">'+['restaurant','coffee','pub','museum','event','activity','shopping','spa'].map(c=>'<option value="'+c+'"'+(ideaCat(w)===c?' selected':'')+'>'+TYPES[c].label+'</option>').join('')+'</select></label>'+
     '<label class="f">Notes<textarea id="iN" placeholder="Why, where, who recommended it">'+esc(w.note||'')+'</textarea></label>'+
-    (w.place?'<div class="note">★ Saved place'+(w.place.addr?' · '+esc(w.place.addr):'')+'</div>'+(w.place.url?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(w.place.url)+'" target="_blank" rel="noopener">Open in Google Maps</a>':''):'')+
+    (w.place?'<div class="note">★ Saved place'+(w.place.addr?' · '+esc(w.place.addr):'')+'</div>'+(w.place.url?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(w.place.url)+'" target="_blank" rel="noopener">Open in Google Maps</a>':'')+'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(transitUrl(w.text+(w.place.addr?', '+w.place.addr:'')))+'" target="_blank" rel="noopener">Get there</a>':'')+
     '<button class="btn gold" id="iD">Add to a day</button><button class="btn" id="iS">Save</button><button class="btn danger" id="iX">Remove idea</button>';
   openSheet(h,s=>{
     const keep=()=>{ w.text=s.querySelector('#iT').value.trim()||w.text; w.cat=s.querySelector('#iC').value; w.note=s.querySelector('#iN').value.trim(); };
@@ -463,7 +465,7 @@ function openBooking(b){
   const h='<div class="sh"><h2>'+esc(bookingLabel(b))+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
     '<div class="note">'+esc(typeOf(b).label)+(k!=null?' · '+esc(longDay(k)):'')+(b.tentative?' · <b>pencilled in</b>':'')+'</div>'+
     kvHTML(shown,keys)+
-    '<div class="btns">'+((b.address||b.title)&&b.cat!=='flight'?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+mapsUrl(b.address||b.title)+'" target="_blank" rel="noopener">Directions</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
+    '<div class="btns">'+((b.address||b.title)&&b.cat!=='flight'?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(transitUrl(b.address||b.title))+'" target="_blank" rel="noopener">Get there</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
     (b.tentative?'<button class="btn gold" id="bC">It’s booked</button><button class="btn ghost" id="bI">Back to ideas</button>':'')+
     '<button class="btn ghost" id="bE">Edit</button><button class="btn danger" id="bX">Delete</button>';
   openSheet(h,s=>{
@@ -513,7 +515,7 @@ function openStay(L){
   const ci=keyOf(L.checkIn), co=keyOf(L.checkOut);
   const h='<div class="sh"><h2>'+esc(L.name||'Stay')+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
     kvHTML(shown,['checkIn','checkOut','confirmation','address','phone','roomType','room','details'])+
-    '<div class="btns">'+(shown.address||L.name?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+mapsUrl(shown.address||L.name)+'" target="_blank" rel="noopener">Directions</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
+    '<div class="btns">'+(shown.address||L.name?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+esc(transitUrl(shown.address||L.name))+'" target="_blank" rel="noopener">Get there</a>':'')+(link?'<a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+'</div>'+
     '<div class="label">Edit</div><label class="f">Name<input type="text" id="sN" value="'+esc(L.name||'')+'"></label>'+
     '<div class="f2"><label class="f">Check in<input type="date" id="sI" value="'+(ci!=null?keyIso(ci):'')+'"></label><label class="f">Check out<input type="date" id="sO" value="'+(co!=null?keyIso(co):'')+'"></label></div>'+
     '<label class="f">Address<input type="text" id="sA" value="'+esc(shown.address||'')+'"></label><label class="f">Confirmation<input type="text" id="sC" value="'+esc(shown.confirmation||'')+'"></label>'+
@@ -530,6 +532,133 @@ function openStay(L){
     };
     s.querySelector('#sX').onclick=()=>{ closeSheet(); if(hb.id)D.bookings=D.bookings.filter(x=>x!==hb); removeWithUndo(D.lodging,L,L.name||'Stay'); };
   });
+}
+
+/* ---- getting around: public transport guides (beta: London, Copenhagen, Paris) ---- */
+const transitUrl=(dest,from)=>'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination='+encodeURIComponent(dest)+(from?'&origin='+encodeURIComponent(from):'');
+const TRANSIT={
+  London:{
+    match:/\b(london|heathrow|gatwick|stansted|luton|LHR|LGW|STN|LTN|LCY)\b/i,
+    site:['tfl.gov.uk','https://tfl.gov.uk'],
+    intro:'The Tube, buses and trains all take the same payment: tap your card or phone. Nothing to buy first.',
+    sections:[
+      ['How to pay',[
+        'Tap a contactless card, or your phone with Apple Pay, on the yellow reader.',
+        'Tube and trains: tap in <b>and</b> out with the <b>same</b> card or phone, or you’re charged the maximum fare. Buses: tap on only.',
+        'You each need your own card or phone. One card can’t pay for two people.',
+        'Spending stops at a daily cap (about £8–9 in central London), so there’s no pass to buy.',
+        'Hold just one card to the reader. Two cards in a wallet can charge the wrong one.']],
+      ['Rough fares',[
+        'Tube in central London: about £3 a ride.',
+        'Bus: £1.75, and any more buses within an hour are free.',
+        'Heathrow to central London: about £6 on the Piccadilly line, £13 on the Elizabeth line, £25 or more on the Heathrow Express.']],
+      ['Good to know',[
+        'Stand on the right on escalators; people walk on the left.',
+        'Let people off before you get on.',
+        'The Night Tube runs Friday and Saturday nights on some lines. Night buses run every night.',
+        '<b>Christmas:</b> nothing runs on Christmas Day. Boxing Day (Dec 26) has a much smaller service and some lines are closed, so check tfl.gov.uk before you land and before the match.',
+        '<b>Tottenham Hotspur Stadium:</b> White Hart Lane station is closest. Seven Sisters (Victoria line) is about 20 minutes’ walk. Expect queues after the final whistle.']],
+      ['Apps',['<b>Citymapper</b> is the best planner for London. <b>Google Maps</b> and <b>TfL Go</b> work well too.']],
+    ],
+    airports:[
+      [/heathrow|LHR/i,'Heathrow','The <b>Elizabeth line</b> is the easy choice: direct to central London and the City (Liverpool Street) in about 45 minutes. The <b>Piccadilly line</b> is cheaper but slower. A taxi or Uber is about an hour and £70–110. On Boxing Day, check the Elizabeth line and Heathrow Express are running.'],
+      [/gatwick|LGW/i,'Gatwick','<b>Thameslink</b> goes straight through central London (London Bridge, Farringdon). The <b>Gatwick Express</b> goes to Victoria. Both take about 30–45 minutes.'],
+    ],
+  },
+  Copenhagen:{
+    match:/\b(copenhagen|k[øo]benhavn|kastrup|CPH)\b/i,
+    site:['dinoffentligetransport.dk','https://dinoffentligetransport.dk'],
+    intro:'Clean, quick and simple. The metro runs every few minutes, all day and all night.',
+    sections:[
+      ['How to pay',[
+        'There are no ticket gates, but inspectors check often. Riding without a ticket costs about <b>DKK 750 each</b>.',
+        'Buy tickets in the <b>DOT Billetter</b> app (DOT Tickets) <b>before</b> you get on.',
+        'Easiest: a <b>City Pass</b> in the app, for unlimited travel for 24 to 120 hours. Pick the one that covers zones 1–4 so the airport is included.',
+        'A Copenhagen Card also includes all public transport.']],
+      ['Getting around',[
+        'The metro is driverless and runs 24/7. M1 and M2 cross the centre, and the M3 City Circle loops round it.',
+        'S-trains, buses and harbour buses (boats) use the same tickets.',
+        'A single ticket is roughly DKK 25–40, depending on how many zones you cross.']],
+      ['Good to know',[
+        '<b>Bike lanes are busy and fast.</b> Don’t stand or walk in them, and look both ways before you cross one.',
+        'Stand on the right on escalators.',
+        'Want to cycle? Bycyklen city bikes and Donkey Republic rent by the hour.']],
+      ['Apps',['<b>DOT Billetter</b> for tickets. <b>Rejseplanen</b> or <b>Google Maps</b> for routes.']],
+    ],
+    airports:[
+      [/copenhagen|kastrup|CPH/i,'Copenhagen Airport','Take the <b>metro (M2)</b> from Lufthavnen station, right by arrivals. It reaches the city centre (Kongens Nytorv) in about 15 minutes, every few minutes, day and night. The train to Copenhagen Central is about 15 minutes too. The airport is in zone 4, so your ticket must cover it (a 1–4 zone City Pass does). A taxi is about 20 minutes.'],
+    ],
+  },
+  Paris:{
+    match:/\b(paris|charles de gaulle|orly|beauvais|CDG|ORY|BVA)\b/i,
+    site:['ratp.fr','https://www.ratp.fr/en'],
+    intro:'The metro is the fastest way around. Paper tickets are gone, so set up your phone or a card first.',
+    sections:[
+      ['How to pay',[
+        'On your iPhone: buy tickets in the <b>Bonjour RATP</b> or <b>Île-de-France Mobilités</b> app and add them to Apple Wallet. Then tap your phone on the purple reader.',
+        'Or buy a <b>Navigo Easy</b> card (€2) at a station and load tickets onto it.',
+        'You each need your own phone or card.',
+        'Keep your ticket until you’ve left the station. Inspectors fine on the spot.']],
+      ['Rough fares',[
+        'Metro, RER or train ride: €2.50, anywhere in the Paris region except the airports.',
+        'Bus or tram ride: €2.',
+        'Airport ticket (to or from Charles de Gaulle or Orly): about €13.']],
+      ['Good to know',[
+        '<b>Watch for pickpockets</b>, especially on line 1, the RER B and around big sights. Keep phones out of back pockets.',
+        'On older trains the doors don’t open by themselves: press the button or lift the latch.',
+        'The metro runs from about 5:30am to 1:15am (about 2:15am on Friday and Saturday nights). Noctilien night buses run after that.',
+        '<b>New Year’s Eve:</b> service runs late, but stations near the Champs-Élysées close and it gets very crowded. Check ratp.fr that evening.']],
+      ['Apps',['<b>Bonjour RATP</b> for tickets and routes. <b>Citymapper</b> and <b>Google Maps</b> also work well.']],
+    ],
+    airports:[
+      [/charles de gaulle|CDG/i,'Charles de Gaulle','Take the <b>RER B</b> into the centre (Gare du Nord or Châtelet–Les Halles), about 35–45 minutes, with the airport ticket. For the Marais, change at Châtelet to metro line 1. Taxis charge a flat fare, about €56 to the Right Bank (which includes the Marais).'],
+      [/orly|ORY/i,'Orly','<b>Metro line 14</b> now runs from Orly straight into central Paris (Châtelet) in about 25 minutes. Taxis charge a flat fare, about €40 to central Paris.'],
+    ],
+  },
+};
+function transitCity(s){ if(!s)return ''; return Object.keys(TRANSIT).find(c=>TRANSIT[c].match.test(s))||''; }
+function transitCities(T){ T=T||D; const out=new Set();
+  tripPlaces(T).forEach(p=>{ const c=transitCity(p); if(c)out.add(c); });
+  (T.bookings||[]).forEach(b=>{ const c=transitCity([b.toCity,b.toCode,b.destCity].join(' ')); if(c)out.add(c); });
+  stays(T).forEach(s=>{ const c=transitCity(s.L.address||''); if(c)out.add(c); });
+  return Object.keys(TRANSIT).filter(c=>out.has(c)); }
+// flights landing in a guide city, with the stay you're heading to
+function arrivals(T){ T=T||D; const out=[];
+  (T.bookings||[]).forEach(b=>{ if(b.cat!=='flight'&&b.cat!=='train')return;
+    const to=[b.toCity,b.toCode,b.destCity].filter(Boolean).join(' '), city=transitCity(to); if(!city)return;
+    let k=keyOf(b.arrDate||bookingDate(b),T); if(k==null)return;
+    // an overnight flight with no arrival date: lands the next day
+    if(!b.arrDate&&b.arrTime&&b.depTime&&timeToMin(b.arrTime)<timeToMin(b.depTime))k=normDay(k+DAY*1.5);
+    const st=stays(T).filter(s=>s.ci<=k+DAY&&s.co>k&&transitCity((s.L.address||'')+' '+(hotelBookingFor(s.L,T)||{}).address)===city)[0]||null;
+    const ap=(TRANSIT[city].airports||[]).find(a=>a[0].test(to))||null;
+    out.push({b,k,city,stay:st,ap,from:ap?ap[1]+(ap[1].includes('Airport')?'':' Airport'):(cityOf(b.toCity)||b.toCode||city)}); });
+  return out.sort((a,b)=>a.k-b.k); }
+function hotelAddr(st){ return st?(st.L.address||(hotelBookingFor(st.L)||{}).address||st.L.name||''):''; }
+function openTransit(city){
+  const cs=transitCities(); const all=cs.length?cs:Object.keys(TRANSIT);
+  city=city&&TRANSIT[city]?city:all[0];
+  const G=TRANSIT[city];
+  const arr=arrivals().filter(a=>a.city===city);
+  let h='<div class="sh"><h2>Getting around</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    (all.length>1?'<div class="chips">'+all.map(c=>'<button aria-pressed="'+(c===city)+'" data-c="'+c+'">'+c+'</button>').join('')+'</div>':'')+
+    '<div class="tr-intro">'+esc(G.intro)+'</div>';
+  arr.forEach(a=>{ const ad=hotelAddr(a.stay);
+    h+='<div class="tr-card"><div class="tr-h">'+IC.plane+'Arriving '+esc(shortDay(a.k))+(a.ap?' · '+esc(a.ap[1]):'')+'</div>'+(a.ap?'<div class="tr-p">'+a.ap[2]+'</div>':'')+
+      (ad?'<a class="pill gold" href="'+esc(transitUrl(ad,a.from))+'" target="_blank" rel="noopener">Route to '+esc(a.stay.L.name||'your hotel')+'</a>':'<div class="tr-p"><i>Add your hotel to get a route from the airport.</i></div>')+'</div>'; });
+  if(!arr.length)(G.airports||[]).forEach(a=>{ h+='<div class="tr-sec"><div class="label">From '+esc(a[1])+'</div><div class="tr-p">'+a[2]+'</div></div>'; });
+  G.sections.forEach(([t,items])=>{ h+='<div class="tr-sec"><div class="label">'+esc(t)+'</div><ul class="tr-ul">'+items.map(x=>'<li>'+x+'</li>').join('')+'</ul></div>'; });
+  h+='<div class="note">Fares are approximate and holiday timetables change. For the latest, see <a class="link" href="'+G.site[1]+'" target="_blank" rel="noopener">'+G.site[0]+'</a>.</div>';
+  const s=openSheet(h,sh=>sh.querySelectorAll('.chips [data-c]').forEach(b=>b.onclick=()=>openTransit(b.dataset.c)));
+  void s;
+}
+// the Next up card when you're landing somewhere: how to get to the hotel
+function arrivalCard(next){
+  const t=today0();
+  const a=arrivals().find(a=>a.k===t||(next&&next.ref===a.b)); if(!a)return '';
+  const ad=hotelAddr(a.stay);
+  return '<div class="tr-card"><div class="tr-h">'+IC.bus+'Arriving in '+esc(a.city)+(a.k!==t?' · '+esc(shortDay(a.k)):'')+'</div>'+
+    (a.ap?'<div class="tr-p">'+a.ap[2]+'</div>':'')+
+    '<div class="btns">'+(ad?'<a class="pill gold" style="flex:1" href="'+esc(transitUrl(ad,a.from))+'" target="_blank" rel="noopener">Route to hotel</a>':'')+'<button class="pill" style="flex:1" data-guide="'+esc(a.city)+'">'+esc(a.city)+' guide</button></div></div>';
 }
 
 /* ---- next up (during the trip) ---- */
@@ -558,16 +687,17 @@ function renderNext(v){
     const addr=b&&(b.address||(next.cat==='hotel'?(hotelBookingFor(b)||{}).address:''));
     const link=emailLink(b)||(next.cat==='hotel'?emailLink(hotelBookingFor(b)):'');
     const sub=next.cat==='flight'&&b?[(next.key===t?'Today':longDay(next.key))+' '+fmtClock(next.kind==='arrive'?timeToMin(b.arrTime):next.min),(b.fromCode||cityOf(b.fromCity))&&((b.fromCode||cityOf(b.fromCity))+' → '+(b.toCode||cityOf(b.toCity)))].filter(Boolean).join(' · ')
-      :[(next.key===t?'Today':longDay(next.key)),next.min<9000?fmtClock(next.min):'',next.sub].filter(Boolean).join(' · ');
+      :[...new Set([(next.key===t?'Today':longDay(next.key)),next.min<9000?fmtClock(next.min):'',...(next.sub||'').split(' · ')])].filter(Boolean).join(' · ');
     h+='<div class="next"><div class="nh"><span class="nk">Next · '+esc((TYPES[next.cat]||TYPES.booking).label)+'</span>'+(when!=null&&when>-30*60000?'<span class="chip">'+esc(when<0?'now':untilText(when))+'</span>':'')+'</div>'+
       '<div><div class="nt">'+esc(next.kind==='booking'&&next.cat==='flight'?bookingLabel(b):next.label)+'</div><div class="ns">'+esc(sub)+'</div></div>'+
       (tiles.length?'<div class="tiles">'+tiles.map(x=>'<div class="tile"'+(x[2]?' data-copy="'+esc(x[1])+'"':'')+'><div class="tl">'+esc(x[0])+'</div><div class="tv">'+esc(x[1])+'</div></div>').join('')+'</div>':'')+
-      '<div class="btns">'+(next.cat!=='flight'&&(addr||next.label)?'<a class="pill gold" style="display:grid;place-items:center;text-decoration:none;height:42px;flex:1" href="'+mapsUrl(addr||next.label.replace(/^Check (in|out) · /,''))+'" target="_blank" rel="noopener">Directions</a>':'')+
+      '<div class="btns">'+(next.cat!=='flight'&&(addr||next.label)?'<a class="pill gold" style="display:grid;place-items:center;text-decoration:none;height:42px;flex:1" href="'+esc(transitUrl(addr||next.label.replace(/^Check (in|out) · /,'')))+'" target="_blank" rel="noopener">Get there</a>':'')+
       (link?'<a class="pill ghost" style="display:grid;place-items:center;text-decoration:none;height:42px;flex:1" href="'+link+'" target="_blank" rel="noopener">Original email</a>':'')+
       '<button class="pill ghost" id="nD">Details</button></div></div>';
   }else{
     h+='<div class="empty">Nothing else booked. Enjoy it.</div>';
   }
+  h+=arrivalCard(next);
   if(stay)h+='<button class="row" id="nStay">'+icon('hotel')+'<div class="rmid"><div class="rt">Tonight: '+esc(stay.L.name||'your stay')+'</div><div class="rs">'+esc(stay.L.address||'Tap for the address')+'</div></div></button>';
   const rest=up.filter(x=>x!==next);
   const later=rest.filter(x=>x.key===t), tom=rest.filter(x=>x.key===t+DAY||x.key===normDay(t+DAY*1.5));
@@ -580,6 +710,7 @@ function renderNext(v){
   bindCopy(v);
   const nd=$('#nD'); if(nd)nd.onclick=()=>openItem(next);
   const ns=$('#nStay'); if(ns)ns.onclick=()=>openStay(stay.L);
+  v.querySelectorAll('[data-guide]').forEach(b=>b.onclick=()=>openTransit(b.dataset.guide));
   const np=$('#nPlan'); if(np)np.onclick=e=>{ e.preventDefault(); openDay(tk); };
   v.querySelectorAll('[data-x]').forEach(r=>r.onclick=()=>openItem(all[+r.dataset.x]));
 }
@@ -994,6 +1125,12 @@ function mapSpots(){
 function ideaSpot(w){ const name=(w.text||'').replace(/https?:\/\/\S+/,'').trim(); if(!name)return null;
   if(w.place)return {name,cat:ideaCat(w),sub:(TYPES[ideaCat(w)]||TYPES.activity).label+' · Saved'+(w.note?' · '+w.note:''),addr:w.place.addr||'',q:name,idea:true,saved:true,ref:w,open:()=>openIdea(w)};
   return {name,cat:ideaCat(w),sub:'Idea'+(w.note?' · '+w.note:''),addr:'',q:name,idea:true,ref:w,open:()=>openIdea(w)}; }
+// transit links for a map spot: from where you are, and from your hotel in that city
+function getThere(s){
+  const dest=s.addr?s.name+', '+s.addr:(s.pt?s.pt.lat+','+s.pt.lon:s.name);
+  const h=s.city&&cityHotel(window.__spots||[],s.city);
+  return '<div class="pop-row"><a class="pill" href="'+esc(transitUrl(dest))+'" target="_blank" rel="noopener">Get there</a>'+(h?'<a class="pill" href="'+esc(transitUrl(dest,h.addr||h.name))+'" target="_blank" rel="noopener">From hotel</a>':'')+'</div>';
+}
 // the hotel to centre a city on: tonight's, else the next one, else the first
 function cityHotel(spots,c){
   const hs=spots.filter(s=>s.pt&&s.cat==='hotel'&&s.ci!=null&&s.city===c).sort((a,b)=>a.ci-b.ci); if(!hs.length)return null;
@@ -1036,6 +1173,7 @@ async function openMap(city){
   const spots=mapSpots(); let missing=0;
   const cityOfPoint=pt=>{ let best='',d=1e9; Object.keys(centres).forEach(c=>{ const k=kmBetween(pt,centres[c]); if(k<d){ d=k; best=c; } }); return d<60?best:''; };
   // spots found before (on either phone) go straight on the map
+  window.__spots=spots;
   spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.city=cityOfPoint(s.pt); } });
   let current=city;
   function showCity(c,fit){
@@ -1050,8 +1188,8 @@ async function openMap(city){
       m.bindPopup(()=>{
         const div=document.createElement('div'); div.className='pop';
         div.innerHTML='<div class="pt">'+esc(s.name)+'</div><div class="ps">'+esc(s.sub)+'</div>'+(s.addr?'<div class="ps">'+esc(s.addr)+'</div>':'')+
-          '<a class="pill gold" href="https://www.google.com/maps/search/?api=1&query='+gq+'" target="_blank" rel="noopener">Open in Google Maps</a>'+(T.gmapsList?'<div class="ps" style="font-size:12px">Tap <b>Save</b> there to add it to your list</div>':'')+'<button class="pill">Details</button>';
-        div.querySelector('button').onclick=()=>s.open();
+          '<a class="pill gold" href="https://www.google.com/maps/search/?api=1&query='+gq+'" target="_blank" rel="noopener">Open in Google Maps</a>'+(s.cat!=='hotel'?getThere(s):'')+'<button class="pill" data-d>Details</button>';
+        div.querySelector('[data-d]').onclick=()=>s.open();
         return div;
       },{closeButton:false,minWidth:200});
     });
@@ -1163,6 +1301,7 @@ async function openGMap(city){
   const spots=mapSpots(); let missing=0;
   const cityOfPoint=pt=>{ let best='',d=1e9; Object.keys(centres).forEach(c=>{ const k=kmBetween(pt,centres[c]); if(k<d){ d=k; best=c; } }); return d<60?best:''; };
   // found before by Google (on either phone): straight on the map
+  window.__spots=spots;
   spots.forEach(s=>{ const g=s.ref&&s.ref.geo; if(g&&g.q===s.q&&g.g&&g.lat!=null){ s.pt={lat:g.lat,lon:g.lon}; s.url=g.url||''; s.city=cityOfPoint(s.pt); } });
   let current=city, markers=[], catF='';
   // hotels always stay on the map, whatever the filter
@@ -1200,8 +1339,8 @@ async function openGMap(city){
     const href=s.url||'https://www.google.com/maps/search/?api=1&query='+gq;
     const div=document.createElement('div'); div.className='pop';
     div.innerHTML='<div class="pt">'+esc(s.name)+'</div><div class="ps">'+esc(s.sub)+'</div>'+(s.addr?'<div class="ps">'+esc(s.addr)+'</div>':'')+
-      '<a class="pill gold" href="'+esc(href)+'" target="_blank" rel="noopener">Open in Google Maps</a>'+(T.gmapsList?'<div class="ps" style="font-size:12px">Tap <b>Save</b> there to add it to your list</div>':'')+'<button class="pill">Details</button>';
-    div.querySelector('button').onclick=()=>{ info.close(); s.open(); };
+      '<a class="pill gold" href="'+esc(href)+'" target="_blank" rel="noopener">Open in Google Maps</a>'+(s.cat!=='hotel'?getThere(s):'')+'<button class="pill" data-d>Details</button>';
+    div.querySelector('[data-d]').onclick=()=>{ info.close(); s.open(); };
     return div;
   }
   function draw(fit){
