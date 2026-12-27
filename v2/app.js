@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.18';
+const BUILD='Build 2026.12.19 · v2.19';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -19,6 +19,7 @@ const isStandalone=()=>(window.matchMedia&&matchMedia('(display-mode: standalone
 const SVG=(p,extra)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'+(extra||'')+'>'+p+'</svg>';
 const IC={
   back:SVG('<path d="M15 18l-6-6 6-6"/>'),
+  locate:SVG('<circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>'),
   bus:SVG('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M8.5 13.5h.01M15.5 13.5h.01M8 17l-1.5 3M16 17l1.5 3"/>'),
   plane:SVG('<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>'),
   more:SVG('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
@@ -1264,18 +1265,18 @@ async function openGMap(city){
   const T=D, places=tripPlaces(T), key=mapsKeyAny();
   const wrap=document.createElement('div'); wrap.className='map-wrap'; wrap.id='mapWrap';
   wrap.innerHTML='<div class="map-top"><button class="circ" aria-label="Close map" id="mapX">'+IC.back+'</button><div class="chips">'+
-    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div class="map-cats"><div class="chips" id="mapCats"></div></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div><div class="map-bot"><button class="btn gold" id="mapShow">'+IC.list.replace('<svg','<svg class="bi"')+'List of places</button><button class="btn ghost" id="mapList">'+IC.map.replace('<svg','<svg class="bi"')+'Google bookmarks</button></div>';
+    ['',...places].map(p=>'<button aria-pressed="'+(p===city)+'" data-c="'+esc(p)+'">'+esc(p||'All')+'</button>').join('')+'</div></div><div class="map-cats"><div class="chips" id="mapCats"></div></div><div id="map"></div><div class="map-status" id="mapStatus" hidden></div><button class="map-me" id="mapMe" aria-label="Show where I am">'+IC.locate+'</button><div class="map-bot"><button class="btn gold" id="mapShow">'+IC.list.replace('<svg','<svg class="bi"')+'List of places</button><button class="btn ghost" id="mapList">'+IC.map.replace('<svg','<svg class="bi"')+'Google bookmarks</button></div>';
   document.body.appendChild(wrap); document.body.style.overflow='hidden';
   wrap.querySelector('#mapX').onclick=closeMap;
   wrap.querySelector('#mapList').onclick=()=>openGmapsList();
   wrap.querySelector('#mapShow').onclick=()=>showList();
   const status=t=>{ const e=$('#mapStatus'); if(e){ e.innerHTML=t; e.hidden=!t; } };
   const run=++mapRun;
-  let Map,AdvancedMarkerElement,Marker,Place,InfoWindow,LatLngBounds,Size,Point;
+  let Map,AdvancedMarkerElement,Marker,Place,InfoWindow,LatLngBounds,Size,Point,Circle;
   const cloudStyle=!!mapsMapId();   // a Map ID from Google Cloud; otherwise the app styles the map itself
   try{
     await loadGoogleMaps(key);
-    ({Map,InfoWindow,LatLngBounds}=await google.maps.importLibrary('maps'));
+    ({Map,InfoWindow,LatLngBounds,Circle}=await google.maps.importLibrary('maps'));
     ({AdvancedMarkerElement,Marker}=await google.maps.importLibrary('marker'));
     ({Size,Point}=await google.maps.importLibrary('core'));
     ({Place}=await google.maps.importLibrary('places'));
@@ -1287,6 +1288,28 @@ async function openGMap(city){
   const map=new Map(document.getElementById('map'),{center:{lat:start.lat,lng:start.lon},zoom:city?13:5,...(cloudStyle?{mapId:mapsMapId()}:{styles:ACE_MAP_STYLE}),disableDefaultUI:true,zoomControl:false,clickableIcons:true,gestureHandling:'greedy'});
   mapObj={remove(){}};
   const info=new InfoWindow({headerDisabled:true});
+  // where you are: a blue dot, kept up to date while the map is open
+  let me=null, meMk=null, meRing=null, follow=false;
+  function showMe(){
+    if(!me)return; const pos={lat:me.lat,lng:me.lon};
+    if(!meMk){
+      if(cloudStyle){ const el=document.createElement('div'); el.className='me-dot'; meMk=new AdvancedMarkerElement({map,position:pos,content:el,title:'You',zIndex:999}); }
+      else meMk=new Marker({map,position:pos,title:'You',zIndex:999,clickable:false,icon:{url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#fff"/><circle cx="12" cy="12" r="7" fill="#2f7de1"/></svg>'),scaledSize:new Size(24,24),anchor:new Point(12,12)}});
+      if(Circle)meRing=new Circle({map,center:pos,radius:me.acc,strokeOpacity:0,fillColor:'#2f7de1',fillOpacity:.12,clickable:false});
+    }else{ if(meMk.setPosition)meMk.setPosition(pos); else meMk.position=pos; if(meRing){ meRing.setCenter(pos); meRing.setRadius(me.acc); } }
+    if(follow){ follow=false; map.setCenter(pos); map.setZoom(16); status(''); }
+    wrap.querySelector('#mapMe').classList.add('on');
+  }
+  function watchMe(){
+    if(mapWatch!=null||!navigator.geolocation)return;
+    mapWatch=navigator.geolocation.watchPosition(p=>{ if(run!==mapRun)return; me={lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.min(p.coords.accuracy||30,500)}; try{ localStorage.setItem('ace2_loc','1'); }catch(e){} showMe(); },
+      e=>{ if(run!==mapRun)return; if(e.code===1){ try{ localStorage.removeItem('ace2_loc'); }catch(x){} status('Location is off for Ace Travel. Turn it on in Settings › Privacy &amp; Security › Location Services › Safari Websites.'); setTimeout(()=>{ if(run===mapRun)status(''); },8000); }
+        else if(follow){ follow=false; status('Couldn’t find you right now. Try again in a moment.'); setTimeout(()=>{ if(run===mapRun)status(''); },5000); } },
+      {enableHighAccuracy:true,maximumAge:15000,timeout:20000});
+  }
+  wrap.querySelector('#mapMe').onclick=()=>{ if(me){ map.setCenter({lat:me.lat,lng:me.lon}); map.setZoom(16); return; } follow=true; status('<span class="spin"></span>Finding you…'); watchMe(); };
+  // once you've allowed it, the dot shows straight away next time
+  try{ if(localStorage.getItem('ace2_loc'))watchMe(); }catch(e){}
   // tap any shop, pub or sight on the map to save it
   map.addListener('click',async e=>{ info.close(); status('');
     if(!e.placeId)return; if(e.stop)e.stop();
@@ -1316,13 +1339,14 @@ async function openGMap(city){
   const walk=km=>km<2.5?Math.max(1,Math.round(km*13))+' min walk':(km<10?km.toFixed(1):Math.round(km))+' km';
   function showList(){
     const inCity=s=>!current||s.city===current;
-    const list=spots.filter(s=>s.pt&&s.cat!=='hotel'&&fits(s)&&inCity(s)).map(s=>{ const h=cityHotel(spots,s.city); return {s,d:h?kmBetween(s.pt,h.pt):null}; })
+    const near=me&&spots.some(s=>s.pt&&inCity(s)&&kmBetween(s.pt,me)<30);
+    const list=spots.filter(s=>s.pt&&s.cat!=='hotel'&&fits(s)&&inCity(s)).map(s=>{ const h=near?me:cityHotel(spots,s.city); return {s,d:h?kmBetween(s.pt,h.pt||h):null}; })
       .sort((a,b)=>(a.d==null)-(b.d==null)||(a.d||0)-(b.d||0)||a.s.name.localeCompare(b.s.name));
     const ttl=(catF?(TYPES[catF]||TYPES.booking).label:'Places')+(current?' in '+current:'');
     let h='<div class="sh"><h2>'+esc(ttl)+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>';
     if(!list.length)h+='<div class="note">Nothing here yet. Tap a place on the map to save it.</div>';
-    else if(list.some(x=>x.d!=null))h+='<div class="note">Closest to your hotel first.</div>';
-    list.forEach((x,i)=>{ h+='<button class="row" data-i="'+i+'">'+icon(x.s.cat)+'<div class="rmid"><div class="rt">'+esc(x.s.name)+(x.s.saved?' <span class="star">★</span>':'')+'</div><div class="rs">'+esc([x.s.sub,x.d!=null&&walk(x.d)+' from hotel'].filter(Boolean).join(' · '))+'</div></div>'+IC.pin.replace('<svg','<svg style="width:20px;height:20px;color:var(--muted);flex-shrink:0"')+'</button>'; });
+    else if(list.some(x=>x.d!=null))h+='<div class="note">Closest to '+(near?'you':'your hotel')+' first.</div>';
+    list.forEach((x,i)=>{ h+='<button class="row" data-i="'+i+'">'+icon(x.s.cat)+'<div class="rmid"><div class="rt">'+esc(x.s.name)+(x.s.saved?' <span class="star">★</span>':'')+'</div><div class="rs">'+esc([x.s.sub,x.d!=null&&walk(x.d)+(near?' from you':' from hotel')].filter(Boolean).join(' · '))+'</div></div>'+IC.pin.replace('<svg','<svg style="width:20px;height:20px;color:var(--muted);flex-shrink:0"')+'</button>'; });
     openSheet(h,sh=>sh.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{ const s=list[+b.dataset.i].s; closeSheet();
       map.setCenter({lat:s.pt.lat,lng:s.pt.lon}); map.setZoom(16); if(s.m){ info.setContent(popup(s)); info.open({map,anchor:s.m}); } }));
   }
@@ -1523,7 +1547,8 @@ function openGmapsList(edit){
     };
   });
 }
-function closeMap(){ mapRun++; const w=$('#mapWrap'); if(w)w.remove(); if(mapObj){ if(mapObj.remove)mapObj.remove(); mapObj=null; } if(!sheetEl)document.body.style.overflow=''; }
+let mapWatch=null;
+function closeMap(){ mapRun++; if(mapWatch!=null){ try{ navigator.geolocation.clearWatch(mapWatch); }catch(e){} mapWatch=null; } const w=$('#mapWrap'); if(w)w.remove(); if(mapObj){ if(mapObj.remove)mapObj.remove(); mapObj=null; } if(!sheetEl)document.body.style.overflow=''; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!sheetEl)closeMap(); });
 
 /* ---------------- Ask ---------------- */
