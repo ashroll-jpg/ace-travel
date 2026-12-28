@@ -15,6 +15,9 @@ service cloud.firestore {
     function me() {
       return request.auth.token.email.lower();
     }
+    function member(database, tripId) {
+      return signedIn() && me() in get(/databases/$(database)/documents/trips/$(tripId)).data.memberEmails;
+    }
     function wellFormed(d) {
       return d.json is string && d.json.size() < 900000
         && d.memberEmails is list && d.memberEmails.size() >= 1 && d.memberEmails.size() <= 20
@@ -40,6 +43,18 @@ service cloud.firestore {
 
       // only the owner can delete it
       allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      // journal photos: a small thumbnail to list, and the full photo, kept next to the trip.
+      // Only the trip's members can see, add or delete them.
+      match /thumbs/{photoId} {
+        allow read, delete: if member(database, tripId);
+        allow create: if member(database, tripId) && request.resource.data.t is string && request.resource.data.t.size() < 80000
+          && request.resource.data.day is string;
+      }
+      match /photos/{photoId} {
+        allow read, delete: if member(database, tripId);
+        allow create: if member(database, tripId) && request.resource.data.d is string && request.resource.data.d.size() < 1000000;
+      }
     }
   }
 }

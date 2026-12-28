@@ -188,6 +188,27 @@ pre.code{font-size:11px;background:var(--card);border:1px solid var(--line);bord
 .map-me{position:absolute;right:16px;bottom:calc(84px + var(--safe-b));z-index:500;width:48px;height:48px;border-radius:24px;border:1px solid var(--line2);background:var(--card);color:var(--muted);display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 .map-me svg{width:24px;height:24px}.map-me.on{color:#2f7de1}
 .me-dot{width:16px;height:16px;border-radius:50%;background:#2f7de1;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,125,225,.18)}
+.jday{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:8px;cursor:pointer}
+.jday.blank{border-style:dashed;background:transparent}
+.jh{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.jd{font-weight:800;color:var(--olive);font-size:16px}.jn{font-size:13px;color:var(--muted);font-weight:700}
+.jhi{font-size:18px;font-weight:700;font-style:italic;color:var(--ink);line-height:1.35}
+.jtx{font-size:15px;line-height:1.5;color:var(--ink);white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.jw{font-size:14px;color:var(--muted)}.jw b{color:var(--gold-deep)}
+.who{width:26px;height:26px;border-radius:13px;color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;flex-shrink:0}
+.phs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ph{padding:0;border:none;background:var(--seg);width:64px;height:64px;border-radius:10px;overflow:hidden}
+.ph.big{width:calc((100% - 12px)/3);height:auto;aspect-ratio:1}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.phs .more{font-size:13px;font-weight:800;color:var(--muted);padding:0 6px}
+.jmem{display:flex;flex-wrap:wrap;gap:6px}.jmem span{font-size:12px;font-weight:700;color:var(--muted);background:var(--seg);border-radius:999px;padding:4px 10px}
+.jarea{min-height:180px;padding:12px 14px;line-height:1.5}
+.jadd{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}.jadd svg{width:20px;height:20px}
+.jnudge{background:var(--gold-soft);border-color:var(--gold-soft)}.jnudge>svg{width:24px;height:24px;color:var(--gold-deep);flex-shrink:0}
+#jSet>svg{width:22px;height:22px;color:var(--gold-deep);flex-shrink:0}
+.ph-view{position:fixed;inset:0;z-index:90;background:rgba(20,20,15,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(16px + var(--safe-t)) 12px calc(16px + var(--safe-b));gap:14px}
+.ph-view img{max-width:100%;max-height:calc(100% - 70px);object-fit:contain;border-radius:8px}
+.ph-bar{display:flex;gap:10px}.ph-bar .pill{height:42px;min-width:100px}
 .pop-row{display:flex;gap:6px}.pop-row .pill{flex:1}
 .tr-intro{font-size:15px;color:var(--ink);line-height:1.4}
 .tr-card{background:var(--gold-soft);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
@@ -223,6 +244,6 @@ input[type=search]{-webkit-appearance:none;appearance:none}
   <button id="navYou" onclick="openYou()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>You</button>
 </nav>
 <input type="file" id="fileIn" accept="application/pdf,image/*" multiple hidden>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>
