@@ -1,7 +1,7 @@
 /* Ace Travel v2: plan first, then Next up.
    Trips use the same shape and the same Firebase documents as the classic app, so both stay in step. */
 'use strict';
-const BUILD='Build 2026.12.19 · v2.19';
+const BUILD='Build 2026.12.19 · v2.20';
 
 /* ---------------- small helpers ---------------- */
 const $=s=>document.querySelector(s);
@@ -20,6 +20,8 @@ const SVG=(p,extra)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const IC={
   back:SVG('<path d="M15 18l-6-6 6-6"/>'),
   locate:SVG('<circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>'),
+  cam:SVG('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>'),
+  book:SVG('<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h5"/>'),
   bus:SVG('<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M8.5 13.5h.01M15.5 13.5h.01M8 17l-1.5 3M16 17l1.5 3"/>'),
   plane:SVG('<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>'),
   more:SVG('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
@@ -218,7 +220,9 @@ function render(){
   const showNext=st.kind==='during'||(st.kind==='before'&&st.days<=1);
   if(VIEW==='next'&&!showNext)VIEW='plan';
   const ideaN=(D.wishlist||[]).length;
-  const tabs=[showNext&&['next','Next up'],['plan','Plan'],['ideas','Ideas'+(ideaN?' · '+ideaN:'')],['bookings','Bookings']].filter(Boolean);
+  const showJ=st.kind==='during'||st.kind==='after';
+  if(VIEW==='journal'&&!showJ)VIEW='plan';
+  const tabs=[showNext&&['next','Next up'],['plan','Plan'],['ideas','Ideas'+(ideaN&&!(showNext&&showJ)?' · '+ideaN:'')],['bookings','Bookings'],showJ&&['journal','Journal']].filter(Boolean);
   app.innerHTML=
     '<div class="topbar"><button class="circ" aria-label="All trips" onclick="goHome()">'+IC.back+'</button>'+
     '<div class="grp"><button class="circ" aria-label="Trip options" onclick="openTripMenu()">'+IC.more+'</button><button class="circ" aria-label="Map" onclick="openMapPicker()">'+IC.map+'</button>'+(transitCities().length?'<button class="circ" aria-label="Getting around" onclick="openTransit()">'+IC.bus+'</button>':'')+'<button class="circ ask" aria-label="Ask about this trip" onclick="openAsk()">'+IC.ask+'</button></div></div>'+
@@ -229,6 +233,7 @@ function render(){
   if(VIEW==='plan')renderPlan(v,st);
   else if(VIEW==='ideas')renderIdeas(v);
   else if(VIEW==='bookings')renderBookings(v);
+  else if(VIEW==='journal')renderJournal(v);
   else renderNext(v);
 }
 function setView(v){ VIEW=v; render(); window.scrollTo(0,0); }
@@ -309,11 +314,13 @@ function openDay(k){
   h+='<div class="label">Add to this day</div>'+
     '<button class="opt" id="dPlan"><span class="oi">'+TYPES.plan.icon.replace(/^/,'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">')+'</svg></span><span><div class="ot">Write a plan</div><div class="os">“Walk the South Bank, then the Tate”</div></span></button>'+
     (ideas.length?'<button class="opt" id="dIdea"><span class="oi">'+IC.idea+'</span><span><div class="ot">Pick from your ideas</div><div class="os">'+ideas.length+' idea'+(ideas.length===1?'':'s')+' not on a day yet</div></span></button>':'')+
+    (k<=today0()?'<button class="opt" id="dJ"><span class="oi">'+IC.book+'</span><span><div class="ot">'+(jHas(k)?'Read the journal':'Write in the journal')+'</div><div class="os">The day’s memories and photos</div></span></button>':'')+
     '<button class="opt" id="dBook"><span class="oi">'+IC.file+'</span><span><div class="ot">Add a booking</div><div class="os">From an email, PDF or screenshot</div></span></button>';
   openSheet(h,s=>{
     s.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openItem(its[+b.dataset.i]));
     s.querySelector('#dPlan').onclick=()=>editPlan(null,k);
     const di=s.querySelector('#dIdea'); if(di)di.onclick=()=>pickIdeaFor(k);
+    const dj=s.querySelector('#dJ'); if(dj)dj.onclick=()=>openJournal(k);
     s.querySelector('#dBook').onclick=()=>openAdd();
   });
 }
@@ -662,6 +669,127 @@ function arrivalCard(next){
     '<div class="btns">'+(ad?'<a class="pill gold" style="flex:1" href="'+esc(transitUrl(ad,a.from))+'" target="_blank" rel="noopener">Route to hotel</a>':'')+'<button class="pill" style="flex:1" data-guide="'+esc(a.city)+'">'+esc(a.city)+' guide</button></div></div>';
 }
 
+/* ---- journal: one shared entry per day, with photos ---- */
+function jEntry(k){ return (D.journal||[]).find(j=>j.day===keyIso(k)); }
+function jHas(k){ const j=jEntry(k), n=(thumbsFor(k)||[]).length; return !!(j&&((j.hi||'').trim()||(j.text||'').trim()))||n>0; }
+function jDays(){ const sp=span(); if(!sp)return []; const t=today0(), out=[]; for(let k=sp.start;k<=Math.min(sp.end,t);k=normDay(k+DAY*1.5))out.push(k); return out.reverse(); }
+// photos live in Firestore next to the trip: small thumbs to list, full photos on tap
+const jThumbs={}; let jLoading=null, jSetupNeeded=false;
+function thumbsFor(k){ const a=jThumbs[D&&D.id]; return a?a.filter(p=>p.day===keyIso(k)):null; }
+function tripRef(){ return fbDb.collection('trips').doc(D.id); }
+async function loadThumbs(force){
+  if(!D||!cloudOn())return; const id=D.id;
+  if(jThumbs[id]&&!force)return; if(jLoading)return jLoading;
+  jLoading=(async()=>{ try{ const snap=await tripRef().collection('thumbs').get();
+      const a=[]; snap.forEach(d=>{ const x=d.data(); a.push({id:d.id,day:x.day,t:x.t,by:x.by,created:x.created||0}); });
+      jThumbs[id]=a.sort((x,y)=>x.created-y.created); jSetupNeeded=false;
+    }catch(e){ if(/permission|insufficient/i.test(e.message||''))jSetupNeeded=true; jThumbs[id]=jThumbs[id]||[]; }
+    finally{ jLoading=null; } })();
+  return jLoading;
+}
+// shrink a photo to a JPEG data URL that fits a size budget
+function shrinkPhoto(file,maxSide,quality,maxChars){
+  return new Promise((res,rej)=>{ const url=URL.createObjectURL(file), img=new Image();
+    img.onload=()=>{ URL.revokeObjectURL(url); let side=maxSide, q=quality, out='';
+      for(let i=0;i<8;i++){ const sc=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement('canvas');
+        c.width=Math.round(img.naturalWidth*sc); c.height=Math.round(img.naturalHeight*sc); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        out=c.toDataURL('image/jpeg',q); if(out.length<=maxChars)return res(out); q=Math.max(.4,q-.1); side=Math.round(side*.85); }
+      res(out); };
+    img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Couldn’t read that photo')); };
+    img.src=url; });
+}
+async function addPhotos(files,k,onEach){
+  if(!cloudOn()){ toast('Sign in to add photos'); return; }
+  await loadThumbs(); const id=D.id; let n=0;
+  for(const f of files){
+    try{
+      const full=await shrinkPhoto(f,1600,.75,900000), t=await shrinkPhoto(f,360,.6,50000), pid=uid(), by=meStamp()||null, created=Date.now();
+      await tripRef().collection('photos').doc(pid).set({d:full,by});
+      await tripRef().collection('thumbs').doc(pid).set({t,day:keyIso(k),by,created});
+      (jThumbs[id]=jThumbs[id]||[]).push({id:pid,day:keyIso(k),t,by,created}); n++; onEach&&onEach(n);
+    }catch(e){
+      if(/permission|insufficient/i.test(e.message||'')){ jSetupNeeded=true; openPhotoSetup(); return; }
+      toast(e.message||'Couldn’t add a photo'); }
+  }
+  if(n)toast('Added '+n+' photo'+(n===1?'':'s'));
+}
+async function deletePhoto(p){
+  try{ await tripRef().collection('thumbs').doc(p.id).delete(); await tripRef().collection('photos').doc(p.id).delete(); }catch(e){ toast('Couldn’t delete it'); return false; }
+  const a=jThumbs[D.id]; if(a){ const i=a.indexOf(p); if(i>=0)a.splice(i,1); } return true;
+}
+function openPhoto(p,after){
+  const ov=document.createElement('div'); ov.className='ph-view';
+  ov.innerHTML='<img src="'+p.t+'" alt=""><div class="ph-bar"><button class="pill" data-x>Close</button><button class="pill" data-del style="color:var(--red)">Delete</button></div>';
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  ov.querySelector('[data-x]').onclick=close; ov.onclick=e=>{ if(e.target===ov)close(); };
+  ov.querySelector('[data-del]').onclick=async()=>{ if(!confirm('Delete this photo for both of you?'))return; if(await deletePhoto(p)){ close(); after&&after(); } };
+  tripRef().collection('photos').doc(p.id).get().then(d=>{ const x=d.data(); if(x&&x.d)ov.querySelector('img').src=x.d; }).catch(()=>{});
+}
+function openPhotoSetup(){
+  const h='<div class="sh"><h2>Turn on journal photos</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    '<div class="note">Photos are kept in your Firebase database next to the trip. It needs one change to its rules, done once on a computer:</div>'+
+    '<ol class="note" style="padding-left:18px;margin:0;display:flex;flex-direction:column;gap:6px">'+
+    '<li>Go to <b>console.firebase.google.com</b> and open <b>ace-travel</b>.</li>'+
+    '<li>Open <b>Firestore Database → Rules</b>.</li>'+
+    '<li>Replace everything there with the new rules (copy below), then click <b>Publish</b>.</li></ol>'+
+    '<button class="btn gold" id="psC">Copy the new rules</button><a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="../firestore.rules" target="_blank" rel="noopener">View the rules</a>'+
+    '<div class="note">Only the trip’s members (you two) can see its photos. Your wife doesn’t need to do anything.</div>';
+  openSheet(h,s=>{ s.querySelector('#psC').onclick=async()=>{ try{ const r=await fetch('../firestore.rules',{cache:'no-store'}); await navigator.clipboard.writeText(await r.text()); toast('Rules copied'); }catch(e){ toast('Couldn’t copy. Use View the rules instead.'); } }; });
+}
+function thumbsHTML(arr,big){ return (arr||[]).map((p,i)=>'<button class="ph'+(big?' big':'')+'" data-p="'+i+'"><img src="'+p.t+'" alt="" loading="lazy"></button>').join(''); }
+function renderJournal(v){
+  const days=jDays();
+  if(!days.length){ v.innerHTML='<div class="empty">Your journal starts on the first day of the trip.</div>'; return; }
+  let h='';
+  if(jSetupNeeded)h+='<button class="row" id="jSet">'+IC.cam+'<div class="rmid"><div class="rt">Turn on photos</div><div class="rs">One quick change in Firebase</div></div></button>';
+  const sp=span();
+  days.forEach(k=>{ const j=jEntry(k), ph=thumbsFor(k)||[], n=Math.round((k-sp.start)/DAY)+1, has=jHas(k);
+    h+='<div class="jday'+(has?'':' blank')+'" data-k="'+k+'"><div class="jh"><div><div class="jd">'+esc(longDay(k))+'</div><div class="jn">Day '+n+(stayOn(k)?' · '+esc(transitCity(stayOn(k).L.address||'')||stayOn(k).L.name||''):'')+'</div></div>'+(j&&j.by&&j.by.i?'<span class="who" style="background:'+esc(j.by.c||'var(--olive)')+'">'+esc(j.by.i)+'</span>':'')+'</div>'+
+      (j&&j.hi?'<div class="jhi">“'+esc(j.hi)+'”</div>':'')+(j&&j.text?'<div class="jtx">'+esc(j.text)+'</div>':'')+
+      (ph.length?'<div class="phs">'+thumbsHTML(ph.slice(0,6))+(ph.length>6?'<span class="more">+'+(ph.length-6)+'</span>':'')+'</div>':'')+
+      (has?'':'<div class="jw">'+(k===today0()?'How was today?':'How was it?')+' <b>Write about it</b></div>')+'</div>'; });
+  v.innerHTML=h;
+  const js=$('#jSet'); if(js)js.onclick=openPhotoSetup;
+  v.querySelectorAll('.jday').forEach(el=>el.onclick=e=>{ if(e.target.closest('.ph'))return; openJournal(+el.dataset.k); });
+  v.querySelectorAll('.jday .ph').forEach(b=>b.onclick=()=>{ const k=+b.closest('.jday').dataset.k; openPhoto((thumbsFor(k)||[])[+b.dataset.p],()=>render()); });
+  if(!jThumbs[D.id]&&cloudOn())loadThumbs().then(()=>{ if(VIEW==='journal'&&!sheetEl)render(); });
+}
+function openJournal(k){
+  D.journal=D.journal||[];
+  const j=jEntry(k)||{};
+  const its=dayItems().filter(x=>x.key===k&&x.kind!=='checkout');
+  const h='<div class="sh"><h2>'+esc(longDay(k))+'</h2><button class="x" onclick="closeSheet()" aria-label="Close">×</button></div>'+
+    (its.length?'<div class="jmem">'+its.slice(0,6).map(x=>'<span>'+esc(x.label.replace(/^Check in · /,'Arrived at '))+'</span>').join('')+'</div>':'')+
+    '<label class="f">Best moment<input type="text" id="jHi" placeholder="The one thing you’ll remember" value="'+esc(j.hi||'')+'"></label>'+
+    '<label class="f">The day<textarea id="jTx" class="jarea" placeholder="Where you went, what you ate, what made you laugh…">'+esc(j.text||'')+'</textarea></label>'+
+    '<div class="label">Photos</div><div class="phs" id="jPh"></div>'+
+    '<label class="btn ghost jadd"><input type="file" accept="image/*" multiple hidden id="jF">'+IC.cam+'<span id="jFl">Add photos</span></label>'+
+    '<button class="btn" id="jS">Save</button>'+(j.at?'<div class="note" style="text-align:center">Last written '+esc(new Date(j.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'</div>':'');
+  openSheet(h,s=>{
+    const drawPh=()=>{ const el=s.querySelector('#jPh'); const ph=thumbsFor(k)||[]; el.innerHTML=thumbsHTML(ph,true);
+      el.querySelectorAll('.ph').forEach(b=>b.onclick=()=>openPhoto(ph[+b.dataset.p],drawPh)); };
+    drawPh(); if(!jThumbs[D.id]&&cloudOn())loadThumbs().then(drawPh);
+    const keep=()=>{ const hi=s.querySelector('#jHi').value.trim(), tx=s.querySelector('#jTx').value.trim();
+      let e=jEntry(k);
+      if(!hi&&!tx){ if(e)D.journal=D.journal.filter(x=>x!==e); return; }
+      if(!e){ e={id:'j'+keyIso(k),day:keyIso(k)}; D.journal.push(e); }
+      if(e.hi!==hi||e.text!==tx){ e.hi=hi; e.text=tx; e.by=meStamp()||null; e.at=Date.now(); } };
+    s.querySelector('#jF').onchange=async ev=>{ const fs=[...ev.target.files]; ev.target.value=''; if(!fs.length)return;
+      keep(); save(); const lb=s.querySelector('#jFl'); lb.innerHTML='<span class="spin"></span>Adding 0 of '+fs.length+'…';
+      await addPhotos(fs,k,n=>{ lb.innerHTML='<span class="spin"></span>Adding '+n+' of '+fs.length+'…'; drawPh(); });
+      lb.textContent='Add photos'; drawPh(); };
+    s.querySelector('#jS').onclick=()=>{ keep(); closeSheet(); commit(); toast('Saved to your journal'); };
+  });
+}
+// Next up: from 6pm, ask about today; until noon, about yesterday
+function journalNudge(){
+  const sp=span(); if(!sp)return ''; const t=today0(), hr=new Date().getHours();
+  const yk=normDay(t-DAY*.5); let k=null; if(hr>=18&&t>=sp.start&&t<=sp.end)k=t; else if(hr<12&&yk>=sp.start&&yk<=sp.end)k=yk;
+  if(k==null||jHas(k))return '';
+  return '<button class="row jnudge" data-jk="'+k+'">'+IC.book+'<div class="rmid"><div class="rt">How was '+(k===t?'today':'yesterday')+'?</div><div class="rs">Write a few lines and add photos for the memories</div></div><span class="pill gold">Write</span></button>';
+}
+
 /* ---- next up (during the trip) ---- */
 function itemTime(x){ return x.key+(x.min<9000?x.min:0)*60000; }
 function renderNext(v){
@@ -698,7 +826,7 @@ function renderNext(v){
   }else{
     h+='<div class="empty">Nothing else booked. Enjoy it.</div>';
   }
-  h+=arrivalCard(next);
+  h+=journalNudge()+arrivalCard(next);
   if(stay)h+='<button class="row" id="nStay">'+icon('hotel')+'<div class="rmid"><div class="rt">Tonight: '+esc(stay.L.name||'your stay')+'</div><div class="rs">'+esc(stay.L.address||'Tap for the address')+'</div></div></button>';
   const rest=up.filter(x=>x!==next);
   const later=rest.filter(x=>x.key===t), tom=rest.filter(x=>x.key===t+DAY||x.key===normDay(t+DAY*1.5));
@@ -712,6 +840,8 @@ function renderNext(v){
   const nd=$('#nD'); if(nd)nd.onclick=()=>openItem(next);
   const ns=$('#nStay'); if(ns)ns.onclick=()=>openStay(stay.L);
   v.querySelectorAll('[data-guide]').forEach(b=>b.onclick=()=>openTransit(b.dataset.guide));
+  v.querySelectorAll('[data-jk]').forEach(b=>b.onclick=()=>openJournal(+b.dataset.jk));
+  if(cloudOn()&&!jThumbs[D.id]&&journalNudge())loadThumbs().then(()=>{ if(VIEW==='next'&&!sheetEl)render(); });
   const np=$('#nPlan'); if(np)np.onclick=e=>{ e.preventDefault(); openDay(tk); };
   v.querySelectorAll('[data-x]').forEach(r=>r.onclick=()=>openItem(all[+r.dataset.x]));
 }
